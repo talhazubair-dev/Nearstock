@@ -146,7 +146,13 @@ svg:not(.leaflet-zoom-animated){width:18px;height:18px;display:block;flex:none}
   -webkit-backdrop-filter:blur(20px) saturate(170%);
   border-bottom:1px solid var(--line);
 }
-.header-inner{height:100%;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.header-inner{
+  height:100%;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+  align-items:center;gap:16px;
+}
+.header-inner .brand{justify-self:start}
+.header-inner .header-nav{justify-self:center}
+.header-inner .header-actions{justify-self:end}
 .brand{
   display:inline-flex;align-items:center;gap:10px;
   font-weight:800;font-size:22px;letter-spacing:-0.05em;white-space:nowrap;
@@ -1619,6 +1625,7 @@ dialog::backdrop{background:rgba(10,22,17,0.45);backdrop-filter:blur(5px)}
 
 @media(max-width:860px){
   body{padding-bottom:calc(82px + env(safe-area-inset-bottom,0px))}
+  .header-inner{display:flex;justify-content:space-between;gap:8px}
   .location-pill{display:none}
   .header-nav{display:none!important}
 
