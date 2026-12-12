@@ -292,6 +292,90 @@ int main(int argc, char* argv[]) {
             return json{{"order", toJson(res.order)}, {"remainingQuantity", res.remainingQuantity}};
         }));
 
+        // Native offline C++17 AI Concierge endpoint (grounded directly in Trie + Dijkstra + MergeSort + FIFO Queue)
+        server.Post("/api/chat", handler([&](const auto& req) {
+            market.expireStaleOrders();
+            const auto data = body(req);
+            const std::string msg = data.value("message", "");
+            const auto ctx = data.contains("context") && data.at("context").is_object()
+                ? data.at("context") : json::object();
+            const int startNode = ctx.contains("startNode") && ctx.at("startNode").is_number_integer()
+                ? ctx.at("startNode").template get<int>() : market.area().defaultNode;
+
+            // Check if user entered a pickup code like NS-1001
+            std::string upper = msg;
+            for (char& ch : upper) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+            const auto nsPos = upper.find("NS-");
+            if (nsPos != std::string::npos) {
+                std::string code = "NS-";
+                for (std::size_t k = nsPos + 3; k < upper.size() && std::isdigit(static_cast<unsigned char>(upper[k])); ++k) {
+                    code += upper[k];
+                }
+                if (code.size() > 3) {
+                    if (const auto found = market.findOrder(code)) {
+                        return json{
+                            {"engine", "C++17 Native DSA Engine"},
+                            {"reply", "Order " + found->code + " (" + found->productName + " x" + std::to_string(found->quantity) +
+                                      " at " + found->shopName + ") is currently **" + found->status + "**."},
+                            {"cards", json::array()},
+                            {"orderCard", toJson(*found)},
+                            {"suggestions", json::array({"Find cheapest milk nearby", "Search Paracetamol"})},
+                        };
+                    }
+                }
+            }
+
+            // Tokenize message and search via C++ Dual Tries
+            std::vector<Product> matched;
+            auto direct = market.suggest(msg, 3);
+            if (!direct.empty()) matched.push_back(direct.front());
+            else {
+                std::string word;
+                for (std::size_t i = 0; i <= msg.size(); ++i) {
+                    const unsigned char c = i < msg.size() ? static_cast<unsigned char>(msg[i]) : 0;
+                    if (std::isalnum(c)) word += static_cast<char>(std::tolower(c));
+                    else if (word.size() >= 3) {
+                        auto hits = market.suggest(word, 2);
+                        if (!hits.empty()) { matched.push_back(hits.front()); break; }
+                        word.clear();
+                    } else word.clear();
+                }
+            }
+
+            if (!matched.empty()) {
+                const auto& prod = matched.front();
+                const auto sr = market.search(prod.id, startNode, 3000, 3);
+                json cards = json::array();
+                for (const auto& m : sr.available) {
+                    const auto& n = market.nodes().at(m.shop.node);
+                    cards.push_back({
+                        {"shopId", m.shop.id}, {"shopName", m.shop.name}, {"shopNode", m.shop.node},
+                        {"area", n.area}, {"address", n.name}, {"productId", prod.id}, {"productName", prod.name},
+                        {"price", m.listing.price}, {"quantity", m.listing.quantity.value_or(0)},
+                        {"distance", m.distance}, {"acceptMinutes", m.shop.acceptMinutes},
+                    });
+                }
+                std::string reply = sr.available.empty()
+                    ? ("I found **" + prod.name + "** in the catalog, but no nearby shop currently has it in stock within 3 km.")
+                    : ("Found **" + prod.name + "** at **" + sr.available.front().shop.name + "** for **Rs " +
+                       std::to_string(sr.available.front().listing.price / 100) + "** (" +
+                       std::to_string(sr.available.front().distance) + " m away). Tap Reserve below to lock it in!");
+                return json{
+                    {"engine", "C++17 Native DSA Engine"},
+                    {"reply", reply},
+                    {"cards", cards},
+                    {"suggestions", json::array({"Compare milk & bread", "Check AA Batteries", "Track my order"})},
+                };
+            }
+
+            return json{
+                {"engine", "C++17 Native DSA Engine"},
+                {"reply", "Ask me for any daily essential (like milk, bread, onions, paracetamol, or AA batteries) or share a pickup code like NS-1001 to check live stock via the C++17 DSA engine."},
+                {"cards", json::array()},
+                {"suggestions", json::array({"Find Milk nearby", "Search Paracetamol", "Check AA Batteries"})},
+            };
+        }));
+
         if (portable) {
             port = server.bind_to_any_port(host);
             if (port < 0) throw std::runtime_error("Could not find a free local port.");

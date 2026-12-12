@@ -23,6 +23,7 @@ let data, activeMap, toastTimer, placeholderTimer, orderCountdownTimer;
 let ambient3D = null;
 let activePage3D = null;
 let areas3D = null;
+let cleanupScroll3D = null;
 let navigation = 0;
 let cleanupFullscreen = null;
 let routeRenderRevision = 0;
@@ -234,6 +235,150 @@ function bindFullscreen(shell, button, mapController) {
 
 function currentOriginFor(startId) {
   return buyer.customOrigin || locationNode(startId);
+}
+
+function bindInteractive3DCards(cards, opts = {}) {
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const {
+    innerSelector = null,
+    imgSelector = null,
+    glareSelector = '.cat-glare',
+    maxX = 6.5,
+    maxY = 8.0,
+    liftPx = 4,
+    onEnter = null,
+    onLeave = null,
+  } = opts;
+
+  cards.forEach(card => {
+    const inner = (innerSelector ? card.querySelector(innerSelector) : null) || card;
+    const img = imgSelector ? card.querySelector(imgSelector) : null;
+    const glare = glareSelector ? card.querySelector(glareSelector) : null;
+
+    const applyTilt = (clientX, clientY, isTouch = false) => {
+      const r = card.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const nx = Math.max(-1, Math.min(1, ((clientX - r.left) / r.width) * 2 - 1));
+      const ny = Math.max(-1, Math.min(1, ((clientY - r.top) / r.height) * 2 - 1));
+      const rx = (-ny * maxX).toFixed(2);
+      const ry = (nx * maxY).toFixed(2);
+      const scale = isTouch ? 1.02 : 1.0;
+      card.classList.add('is-tilting');
+      inner.style.transform = `perspective(950px) translateY(${-liftPx}px) rotateX(${rx}deg) rotateY(${ry}deg) scale(${scale})`;
+      if (img) {
+        img.style.transform = `scale(1.07) translate3d(${(-nx * 6).toFixed(1)}px, ${(-ny * 4.5).toFixed(1)}px, 0)`;
+      }
+      if (glare) {
+        glare.style.setProperty('--gx', `${((nx + 1) * 50).toFixed(1)}%`);
+        glare.style.setProperty('--gy', `${((ny + 1) * 50).toFixed(1)}%`);
+        glare.style.opacity = '1';
+      }
+    };
+
+    const resetTilt = () => {
+      delete card.dataset.touching;
+      card.classList.remove('is-tilting');
+      inner.style.transform = '';
+      if (img) img.style.transform = '';
+      if (glare) glare.style.opacity = '0';
+    };
+
+    // Desktop mouse
+    card.addEventListener('pointermove', e => {
+      if (e.pointerType === 'touch') return;
+      applyTilt(e.clientX, e.clientY, false);
+    }, { passive: true });
+    card.addEventListener('pointerenter', e => {
+      if (e.pointerType === 'touch') return;
+      onEnter?.(card);
+    }, { passive: true });
+    card.addEventListener('pointerleave', () => {
+      resetTilt();
+      onLeave?.(card);
+    }, { passive: true });
+
+    // Mobile touch press & slide (passive so vertical page scrolling is NEVER blocked!)
+    card.addEventListener('touchstart', e => {
+      if (e.touches.length !== 1) return;
+      card.dataset.touching = '1';
+      onEnter?.(card);
+      applyTilt(e.touches[0].clientX, e.touches[0].clientY, true);
+    }, { passive: true });
+    card.addEventListener('touchmove', e => {
+      if (e.touches.length !== 1) return;
+      applyTilt(e.touches[0].clientX, e.touches[0].clientY, true);
+    }, { passive: true });
+    card.addEventListener('touchend', () => {
+      setTimeout(() => { resetTilt(); }, 180);
+    }, { passive: true });
+    card.addEventListener('touchcancel', () => {
+      resetTilt();
+      onLeave?.(card);
+    }, { passive: true });
+  });
+}
+
+function attachMobileScroll3D(root, selectors) {
+  cleanupScroll3D?.();
+  cleanupScroll3D = null;
+  if (!root || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const isTouchViewport = window.matchMedia?.('(hover: none)').matches || window.innerWidth <= 860;
+  if (!isTouchViewport) return;
+
+  let rafPending = false;
+  const update = () => {
+    rafPending = false;
+    if (!root.isConnected) return;
+    const vh = window.innerHeight || 740;
+    const centerY = vh * 0.48;
+    const span = vh * 0.46;
+    const cards = root.querySelectorAll(selectors);
+    cards.forEach(card => {
+      if (card.dataset.touching === '1') return;
+      const inner = card.querySelector('.cat-card-inner, .area-card-inner, .store-dir-inner');
+      if (!inner) return;
+      const img = card.querySelector('.cat-media img');
+      const glare = card.querySelector('.cat-glare');
+      const r = card.getBoundingClientRect();
+      if (r.bottom < -40 || r.top > vh + 40) {
+        inner.style.transform = '';
+        card.classList.remove('is-mobile-focus');
+        if (img) img.style.transform = '';
+        if (glare) glare.style.opacity = '0';
+        return;
+      }
+      const midY = r.top + r.height * 0.5;
+      const norm = Math.max(-1, Math.min(1, (midY - centerY) / span));
+      const focus = Math.max(0, 1 - Math.abs(norm) * 1.15);
+      const rx = (norm * 5.2).toFixed(2);
+      const ry = (Math.sin(norm * 1.5) * 2.4).toFixed(2);
+      const scale = (0.988 + focus * 0.028).toFixed(4);
+      const lift = (-focus * 3.5).toFixed(1);
+      inner.style.transform = `perspective(900px) translateY(${lift}px) rotateX(${rx}deg) rotateY(${ry}deg) scale(${scale})`;
+      card.classList.toggle('is-mobile-focus', focus > 0.55);
+      if (img) {
+        img.style.transform = `scale(${(1.01 + focus * 0.055).toFixed(4)}) translate3d(0, ${(norm * -6).toFixed(1)}px, 0)`;
+      }
+      if (glare) {
+        glare.style.setProperty('--gx', `${(50 + norm * 24).toFixed(1)}%`);
+        glare.style.setProperty('--gy', `${(48 - norm * 28).toFixed(1)}%`);
+        glare.style.opacity = (focus * 0.72).toFixed(2);
+      }
+    });
+  };
+
+  const schedule = () => {
+    if (rafPending) return;
+    rafPending = true;
+    requestAnimationFrame(update);
+  };
+  window.addEventListener('scroll', schedule, { passive: true });
+  window.addEventListener('resize', schedule, { passive: true });
+  schedule();
+  cleanupScroll3D = () => {
+    window.removeEventListener('scroll', schedule);
+    window.removeEventListener('resize', schedule);
+  };
 }
 
 /* ======================== HOME / LANDING VIEW ======================== */
@@ -601,42 +746,15 @@ function renderHome(version) {
       }
     });
 
-    // Interactive 3D Magnetic Tilt + Glass Spotlight Glare + Inner Photo Parallax on Hover/Pointer Move
-    // Outer .category-card stays an untransformed hit-box so edge hovering NEVER shivers!
-    if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-      scope.querySelectorAll('.category-card').forEach(card => {
-        const inner = card.querySelector('.cat-card-inner') || card;
-        const img = card.querySelector('.cat-media img');
-        const glare = card.querySelector('.cat-glare');
-        card.addEventListener('pointermove', e => {
-          if (e.pointerType === 'touch') return;
-          const r = card.getBoundingClientRect();
-          if (!r.width || !r.height) return;
-          const nx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width) * 2 - 1));
-          const ny = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height) * 2 - 1));
-          card.dataset.tiltX = (-ny * 6.5).toFixed(2);
-          card.dataset.tiltY = (nx * 8.0).toFixed(2);
-          card.classList.add('is-tilting');
-          if (img) {
-            img.style.transform = `scale(1.07) translate3d(${(-nx * 6).toFixed(1)}px, ${(-ny * 4.5).toFixed(1)}px, 0)`;
-          }
-          if (glare) {
-            glare.style.setProperty('--gx', `${((nx + 1) * 50).toFixed(1)}%`);
-            glare.style.setProperty('--gy', `${((ny + 1) * 50).toFixed(1)}%`);
-            glare.style.opacity = '1';
-          }
-          inner.style.transform = `perspective(1000px) translateY(-4px) rotateX(${card.dataset.tiltX}deg) rotateY(${card.dataset.tiltY}deg)`;
-        }, { passive: true });
-        card.addEventListener('pointerleave', () => {
-          delete card.dataset.tiltX;
-          delete card.dataset.tiltY;
-          card.classList.remove('is-tilting');
-          if (img) img.style.transform = '';
-          if (glare) glare.style.opacity = '0';
-          inner.style.transform = '';
-        }, { passive: true });
-      });
-    }
+    // Unified Desktop Mouse + Mobile Touch 3D Magnetic Tilt, Photo Parallax & Glass Glare
+    // Outer card stays an untransformed hit-box so edge hovering NEVER shivers; passive touch keeps scrolling smooth!
+    bindInteractive3DCards(scope.querySelectorAll('.category-card'), {
+      innerSelector: '.cat-card-inner',
+      imgSelector: '.cat-media img',
+      glareSelector: '.cat-glare',
+      maxX: 6.5,
+      maxY: 8.0,
+    });
   };
   bindHomePicks(app);
 
@@ -651,6 +769,7 @@ function renderHome(version) {
     if (catGrid) {
       catGrid.innerHTML = renderCategoryCards(activeHomeDept);
       bindHomePicks(catGrid);
+      attachMobileScroll3D(app, '.category-card, .area-card');
       if (window.gsap && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
         window.gsap.from(catGrid.querySelectorAll('.category-card'), {
           y: 14, opacity: 0, duration: 0.34, stagger: 0.04, ease: 'power2.out', clearProps: 'transform,opacity',
@@ -661,40 +780,14 @@ function renderHome(version) {
 
   const areasLabel = document.querySelector('#areas-3d-label');
   const defaultAreasLabel = 'Live 3D Lahore Grid · Drag to orbit or hover any neighborhood';
-  app.querySelectorAll('[data-area-node]').forEach(btn => {
-    const inner = btn.querySelector('.area-card-inner') || btn;
-    const glare = btn.querySelector('.cat-glare');
+  const areaBtns = app.querySelectorAll('[data-area-node]');
+  areaBtns.forEach(btn => {
     btn.addEventListener('click', () => {
       buyer.start = Number(btn.dataset.areaNode);
       buyer.customOrigin = null;
       buyer.term = '';
       buyer.product = null;
       location.hash = '#buyer';
-    });
-    btn.addEventListener('pointermove', e => {
-      if (e.pointerType === 'touch') return;
-      const r = btn.getBoundingClientRect();
-      if (!r.width || !r.height) return;
-      const nx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width) * 2 - 1));
-      const ny = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height) * 2 - 1));
-      btn.classList.add('is-tilting');
-      inner.style.transform = `perspective(900px) translateY(-3px) rotateX(${(-ny * 6).toFixed(2)}deg) rotateY(${(nx * 7.5).toFixed(2)}deg)`;
-      if (glare) {
-        glare.style.setProperty('--gx', `${((nx + 1) * 50).toFixed(1)}%`);
-        glare.style.setProperty('--gy', `${((ny + 1) * 50).toFixed(1)}%`);
-        glare.style.opacity = '1';
-      }
-    }, { passive: true });
-    btn.addEventListener('pointerenter', () => {
-      areas3D?.focusArea?.(btn.dataset.areaName);
-      if (areasLabel) areasLabel.textContent = `${btn.dataset.areaName} · ${btn.dataset.areaCount} live shops mapped on GPS`;
-    });
-    btn.addEventListener('pointerleave', () => {
-      btn.classList.remove('is-tilting');
-      inner.style.transform = '';
-      if (glare) glare.style.opacity = '0';
-      areas3D?.focusArea?.(null);
-      if (areasLabel) areasLabel.textContent = defaultAreasLabel;
     });
     btn.addEventListener('focus', () => {
       areas3D?.focusArea?.(btn.dataset.areaName);
@@ -705,6 +798,22 @@ function renderHome(version) {
       if (areasLabel) areasLabel.textContent = defaultAreasLabel;
     });
   });
+  bindInteractive3DCards(areaBtns, {
+    innerSelector: '.area-card-inner',
+    glareSelector: '.cat-glare',
+    maxX: 6.0,
+    maxY: 7.5,
+    liftPx: 3,
+    onEnter(btn) {
+      areas3D?.focusArea?.(btn.dataset.areaName);
+      if (areasLabel) areasLabel.textContent = `${btn.dataset.areaName} · ${btn.dataset.areaCount} live shops mapped on GPS`;
+    },
+    onLeave() {
+      areas3D?.focusArea?.(null);
+      if (areasLabel) areasLabel.textContent = defaultAreasLabel;
+    },
+  });
+  attachMobileScroll3D(app, '.category-card, .area-card');
 
   const viewport = document.querySelector('#hero-map');
   activeMap = createMap(viewport, data, {
@@ -1572,9 +1681,8 @@ function renderSellerLobby() {
   const store3dLabel = document.querySelector('#seller-stores-3d-label');
   const defaultStore3dLabel = 'Live 3D Store Network · Drag to orbit or hover any shop';
   document.querySelector('#lobby-register-shop').addEventListener('click', () => openShop());
-  app.querySelectorAll('[data-open-shop]').forEach(btn => {
-    const inner = btn.querySelector('.store-dir-inner') || btn;
-    const glare = btn.querySelector('.cat-glare');
+  const storeBtns = app.querySelectorAll('[data-open-shop]');
+  storeBtns.forEach(btn => {
     btn.addEventListener('click', () => {
       const id = Number(btn.dataset.openShop);
       seller.query = '';
@@ -1582,34 +1690,23 @@ function renderSellerLobby() {
       seller.category = '';
       loadSeller(id, navigation);
     });
-    if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-      btn.addEventListener('pointermove', e => {
-        if (e.pointerType === 'touch') return;
-        const r = btn.getBoundingClientRect();
-        if (!r.width || !r.height) return;
-        const nx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width) * 2 - 1));
-        const ny = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height) * 2 - 1));
-        btn.classList.add('is-tilting');
-        inner.style.transform = `perspective(950px) translateY(-3px) rotateX(${(-ny * 6).toFixed(2)}deg) rotateY(${(nx * 7.5).toFixed(2)}deg)`;
-        if (glare) {
-          glare.style.setProperty('--gx', `${((nx + 1) * 50).toFixed(1)}%`);
-          glare.style.setProperty('--gy', `${((ny + 1) * 50).toFixed(1)}%`);
-          glare.style.opacity = '1';
-        }
-      }, { passive: true });
-      btn.addEventListener('pointerenter', () => {
-        areas3D?.focusArea?.(btn.dataset.shopName);
-        if (store3dLabel) store3dLabel.textContent = `${btn.dataset.shopName} · ${btn.dataset.shopArea} · ${btn.dataset.shopCat}`;
-      });
-      btn.addEventListener('pointerleave', () => {
-        btn.classList.remove('is-tilting');
-        inner.style.transform = '';
-        if (glare) glare.style.opacity = '0';
-        areas3D?.focusArea?.(null);
-        if (store3dLabel) store3dLabel.textContent = defaultStore3dLabel;
-      });
-    }
   });
+  bindInteractive3DCards(storeBtns, {
+    innerSelector: '.store-dir-inner',
+    glareSelector: '.cat-glare',
+    maxX: 6.0,
+    maxY: 7.5,
+    liftPx: 3,
+    onEnter(btn) {
+      areas3D?.focusArea?.(btn.dataset.shopName);
+      if (store3dLabel) store3dLabel.textContent = `${btn.dataset.shopName} · ${btn.dataset.shopArea} · ${btn.dataset.shopCat}`;
+    },
+    onLeave() {
+      areas3D?.focusArea?.(null);
+      if (store3dLabel) store3dLabel.textContent = defaultStore3dLabel;
+    },
+  });
+  attachMobileScroll3D(app, '.store-dir-card');
   document.querySelector('#lobby-search').addEventListener('input', event => {
     seller.lobbyQuery = event.target.value;
     renderSellerLobby();
@@ -1638,6 +1735,8 @@ function renderSellerLobby() {
 function renderSeller(skipHeroAnim = false) {
   areas3D?.dispose?.();
   areas3D = null;
+  cleanupScroll3D?.();
+  cleanupScroll3D = null;
   const inventory = seller.data;
   const rows = inventory?.rows ?? [];
   const shop = inventory?.shop;
@@ -2756,6 +2855,8 @@ function renderRoute(focus = false) {
   activePage3D = null;
   areas3D?.dispose?.();
   areas3D = null;
+  cleanupScroll3D?.();
+  cleanupScroll3D = null;
   if (dialog.open) dialog.close();
   toast.hidden = true;
 

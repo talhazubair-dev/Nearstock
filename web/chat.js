@@ -62,8 +62,18 @@ export function initAiAssistant({ getContext, onShowOnMap, onReserveCard, buildM
   document.body.appendChild(drawer);
 
   const fabOrb = createAiOrb(fab.querySelector('#ai-fab-orb'), { size: 40, detail: 4, particles: 44 });
-  const heroOrb = createAiOrb(drawer.querySelector('#ai-hero-orb'), { size: 62, detail: 5, particles: 84 });
-  heroOrb.setActive(false);
+  let heroOrbInstance = null;
+  const heroOrb = {
+    setActive(on) {
+      if (on && !heroOrbInstance) {
+        heroOrbInstance = createAiOrb(drawer.querySelector('#ai-hero-orb'), { size: 62, detail: 5, particles: 84 });
+      }
+      heroOrbInstance?.setActive(on);
+    },
+    setMode(m) { heroOrbInstance?.setMode(m); },
+    setPointer(x, y) { heroOrbInstance?.setPointer(x, y); },
+    pulse() { heroOrbInstance?.pulse(); },
+  };
 
   const headEl = drawer.querySelector('#ai-drawer-head');
   const messagesEl = drawer.querySelector('#ai-messages');
