@@ -455,12 +455,14 @@ html.entry-gate-pending body>:not(#role-gate){opacity:0!important;pointer-events
 .map-note,.map-shop,.map-controls,.map-toolbar,.map-hud{position:absolute;z-index:500}
 
 .map-note{
-  top:14px;left:14px;display:inline-flex;align-items:center;gap:7px;
+  top:14px;left:14px;display:inline-flex;align-items:center;gap:7px;max-width:calc(100% - 148px);
   padding:8px 13px;border-radius:999px;font-size:12px;font-weight:700;color:var(--ink);
   background:var(--glass-strong);backdrop-filter:blur(16px);
   border:1px solid var(--glass-border);box-shadow:var(--shadow-sm);
+  white-space:nowrap;overflow:hidden;
 }
-.map-note svg{width:14px;height:14px;color:var(--green)}
+.map-note span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.map-note svg{width:14px;height:14px;color:var(--green);flex:none}
 .hero-expand-btn{position:absolute;top:14px;right:14px;z-index:500}
 .map-shop{
   left:14px;right:14px;bottom:14px;
@@ -781,7 +783,12 @@ input:not([type="checkbox"]):focus,select:focus{
 }
 input::placeholder{color:var(--muted-soft);opacity:1}
 .input-wrap>svg:first-child~input,.input-wrap>svg:first-child~select{padding-left:34px}
-select{appearance:none;padding-right:28px;cursor:pointer}
+select{
+  -webkit-appearance:none;-moz-appearance:none;appearance:none;
+  padding-right:32px;cursor:pointer;height:42px;line-height:1.2;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+select::-ms-expand{display:none}
 .input-wrap .select-chevron{
   position:absolute;right:9px;top:50%;width:14px;height:14px;
   transform:translateY(-50%);pointer-events:none;color:var(--muted);
@@ -1237,8 +1244,8 @@ body.map-fullscreen-open .mobile-tabbar{display:none!important}
   background:var(--glass);backdrop-filter:blur(16px);
   border:1px solid var(--glass-stroke);box-shadow:var(--glass-highlight),var(--shadow-sm);
 }
-.lobby-filters{display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex:1}
-.lobby-filters .input-wrap{flex:1 1 220px;max-width:320px}
+.lobby-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;flex:1;min-width:0}
+.lobby-filters .input-wrap{width:100%;max-width:none;min-width:0}
 .lobby-count{font-size:12.5px;font-weight:700;color:var(--muted);white-space:nowrap}
 
 .store-dir-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
@@ -1681,8 +1688,8 @@ dialog::backdrop{background:rgba(10,22,17,0.45);backdrop-filter:blur(5px)}
   .role-gate-hero-spacer{min-height:clamp(195px,31dvh,260px);padding-top:6px}
   .role-gate-live-pill{font-size:10px;padding:6px 11px}
   .role-gate-card{padding:16px 14px 14px;border-radius:20px}
-  .role-gate-head{margin-bottom:12px}
-  .role-gate-head h2{font-size:20px}
+  .role-gate-head{margin-bottom:12px;padding-inline:34px}
+  .role-gate-head h2{font-size:19px}
   .role-gate-head p{font-size:12px;margin-top:5px}
   .role-gate-grid{grid-template-columns:minmax(0,1fr);gap:9px}
   .role-gate-option{padding:13px 14px;gap:7px;border-radius:15px}
@@ -1703,6 +1710,8 @@ dialog::backdrop{background:rgba(10,22,17,0.45);backdrop-filter:blur(5px)}
   .home-picks::-webkit-scrollbar{display:none}
   .home-picks .chip,.home-picks>span{flex:none}
   .hero-map{height:245px;border-radius:18px}
+  .hero-map .map-note{top:10px;left:10px;max-width:calc(100% - 134px);padding:6px 10px;font-size:11px;gap:5px}
+  .hero-expand-btn{top:10px;right:10px;padding:6px 10px;font-size:11px;min-height:32px}
   .section-head{flex-direction:column;align-items:flex-start;gap:6px;margin-bottom:12px}
   .section-head h2{font-size:21px}
   .section-head p{font-size:13px}
@@ -1762,8 +1771,8 @@ dialog::backdrop{background:rgba(10,22,17,0.45);backdrop-filter:blur(5px)}
   .lobby-actions .primary,.lobby-actions .secondary,
   .seller-hero-actions .primary,.seller-hero-actions .secondary{flex:1 1 calc(50% - 5px);min-height:42px;font-size:12.5px;padding:8px 10px}
   .lobby-toolbar{padding:12px 14px;border-radius:16px}
-  .lobby-filters{width:100%;gap:8px}
-  .lobby-filters .input-wrap{flex:1 1 100%;max-width:none}
+  .lobby-filters{grid-template-columns:minmax(0,1fr);width:100%;gap:8px}
+  .lobby-filters .input-wrap{width:100%;max-width:none}
   .seller-kpi{padding:13px 14px;border-radius:16px;gap:8px}
   .seller-kpi .icon-tile{width:34px;height:34px;border-radius:10px}
   .kpi-label{font-size:10px}

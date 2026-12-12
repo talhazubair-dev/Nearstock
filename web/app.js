@@ -2983,6 +2983,7 @@ function maybeShowRoleGate() {
     closed = true;
     try { sessionStorage.setItem('nearstock-role-chosen', choice); } catch {}
     document.documentElement.classList.remove('entry-gate-pending');
+    requestAnimationFrame(() => window.ScrollTrigger?.refresh?.());
     welcome3D?.warpOut?.();
     gate.classList.add('is-closing');
     setTimeout(() => {

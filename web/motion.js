@@ -133,8 +133,8 @@ export function animateHomeScroll(root) {
     const head = section.querySelector('.section-head');
     if (head && window.ScrollTrigger) {
       g.from(head, {
-        y: 22, opacity: 0, duration: 0.55, ease: 'power3.out', clearProps: 'transform,opacity',
-        scrollTrigger: {trigger: section, start: 'top 86%', once: true},
+        y: 20, opacity: 0, duration: 0.48, ease: 'power3.out', clearProps: 'transform,opacity',
+        scrollTrigger: {trigger: section, start: 'top 96%', once: true},
       });
     }
   });
@@ -142,14 +142,18 @@ export function animateHomeScroll(root) {
   // 4. Scroll-triggered Category & Neighborhood Cards batch wave
   const cats = root.querySelectorAll('.category-card, .area-card');
   if (cats.length && window.ScrollTrigger) {
-    g.set(cats, {y: 22, opacity: 0});
+    g.set(cats, {y: 18, opacity: 0});
     window.ScrollTrigger.batch(cats, {
-      start: 'top 90%',
+      start: 'top 98%',
       once: true,
       onEnter: batch => g.to(batch, {
-        y: 0, opacity: 1, duration: 0.48, stagger: 0.045, ease: 'power3.out', clearProps: 'transform,opacity',
+        y: 0, opacity: 1, duration: 0.44, stagger: 0.04, ease: 'power3.out', clearProps: 'transform,opacity',
+      }),
+      onEnterBack: batch => g.to(batch, {
+        y: 0, opacity: 1, duration: 0.35, clearProps: 'transform,opacity',
       }),
     });
+    setTimeout(() => window.ScrollTrigger?.refresh(), 420);
   }
 
   // 5. Scroll-triggered Role Bento Cards + subtle 3D glass tilt
