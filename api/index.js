@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {handleChatRequest} from './chat-engine.js';
+import {computeRoute, computeDistanceMatrix, isGoogleRoutesEnabled} from './routing.js';
 
 const EARTH_RADIUS = 6371000.0;
 const MAX_ID = 1000000;
@@ -996,6 +997,16 @@ export async function GET(request) {
       });
     }
 
+    if (route === 'route') {
+      const oLat = parseFloatParam(url.searchParams.get('oLat'), 'origin latitude', -90, 90);
+      const oLng = parseFloatParam(url.searchParams.get('oLng'), 'origin longitude', -180, 180);
+      const dLat = parseFloatParam(url.searchParams.get('dLat'), 'destination latitude', -90, 90);
+      const dLng = parseFloatParam(url.searchParams.get('dLng'), 'destination longitude', -180, 180);
+      const result = await computeRoute({lat: oLat, lng: oLng}, {lat: dLat, lng: dLng});
+      if (!result) return jsonResponse({error: 'Unable to compute road route.'}, 502);
+      return jsonResponse(result);
+    }
+
     const market = await getMarket();
 
     if (route === 'sitemap.xml' || url.pathname === '/sitemap.xml') {
@@ -1038,6 +1049,7 @@ export async function GET(request) {
         defaultNode: market.area.defaultNode,
         mapStyle: market.area.mapStyle,
         persistent: Boolean(getRedisConfig()),
+        googleRoutes: isGoogleRoutesEnabled(),
         nodes: [...market.nodes.values()],
         roads: market.roads,
         shops: market.shopRegistry.toArray().map(({owner, ...rest}) => rest),
@@ -1119,10 +1131,19 @@ export async function GET(request) {
 
 export async function POST(request) {
   try {
-    const market = await getMarket(true);
     const url = new URL(request.url);
     const route = resolveRoute(url);
     const data = await request.json();
+
+    if (route === 'distance-matrix') {
+      const oLat = parseFloatParam(data?.origin?.lat, 'origin latitude', -90, 90);
+      const oLng = parseFloatParam(data?.origin?.lng, 'origin longitude', -180, 180);
+      const dests = Array.isArray(data?.destinations) ? data.destinations : [];
+      const result = await computeDistanceMatrix({lat: oLat, lng: oLng}, dests);
+      return jsonResponse(result);
+    }
+
+    const market = await getMarket(true);
 
     if (route === 'shop') {
       let id = parseIntParam(data.id, 'shop', 0, MAX_ID);

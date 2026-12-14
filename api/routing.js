@@ -1,0 +1,407 @@
+// NearStock Server-Side Routing Engine
+// Tier 1: Google Maps Routes API v2 (TRAFFIC_AWARE) when GOOGLE_MAPS_API_KEY is configured
+// Tier 2: Calibrated Multi-Router (OSRM + Valhalla) with Lahore PKT traffic adjustment
+
+const ROUTE_CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_ROUTE_CACHE = 400;
+const MAX_PAIR_CACHE = 800;
+
+const routeCache = new Map();
+const pairCache = new Map();
+
+function getGoogleServerKey() {
+  return String(
+    process.env.GOOGLE_MAPS_API_KEY
+    || process.env.GMAPS_API_KEY
+    || process.env.GOOGLE_ROUTES_API_KEY
+    || ''
+  ).trim();
+}
+
+function coordKey(lat, lng) {
+  return `${Number(lat).toFixed(5)},${Number(lng).toFixed(5)}`;
+}
+
+function cacheGet(map, key) {
+  const hit = map.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    map.delete(key);
+    return null;
+  }
+  return hit.value;
+}
+
+function cacheSet(map, key, value, maxSize) {
+  if (map.size >= maxSize) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) map.delete(oldestKey);
+  }
+  map.set(key, { value, expiresAt: Date.now() + ROUTE_CACHE_TTL_MS });
+}
+
+function parseGoogleDurationSeconds(raw) {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return Math.round(raw);
+  const m = String(raw || '').match(/^(\d+(?:\.\d+)?)s$/);
+  return m ? Math.round(Number(m[1])) : 0;
+}
+
+// Decode Google Encoded Polyline (precision = 1e5) or Valhalla Polyline6 (precision = 1e6)
+function decodePolyline(encoded, precision = 1e5) {
+  const coords = [];
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+  const len = encoded.length;
+  while (index < len) {
+    let shift = 0;
+    let result = 0;
+    let b;
+    do {
+      b = encoded.charCodeAt(index++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20 && index < len);
+    lat += (result & 1) ? ~(result >> 1) : (result >> 1);
+
+    shift = 0;
+    result = 0;
+    do {
+      b = encoded.charCodeAt(index++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20 && index < len);
+    lng += (result & 1) ? ~(result >> 1) : (result >> 1);
+
+    coords.push([lat / precision, lng / precision]);
+  }
+  return coords;
+}
+
+async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 4800) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...options, signal: controller.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Lahore PKT (UTC+5) time-of-day urban traffic multiplier
+function lahoreTrafficFactor(now = new Date()) {
+  const pktHour = (now.getUTCHours() + 5 + now.getUTCMinutes() / 60) % 24;
+  if (pktHour >= 23 || pktHour < 7) return 1.18;          // Late night / early morning free-flow
+  if ((pktHour >= 7.5 && pktHour < 10.5) || (pktHour >= 16.5 && pktHour < 21.0)) {
+    return 1.56;                                           // Lahore morning/evening rush hour
+  }
+  return 1.40;                                             // Standard daytime urban traffic
+}
+
+export function calibrateLahoreDriveSeconds(distanceMeters, osrmSeconds, valhallaSeconds = null) {
+  if (!Number.isFinite(distanceMeters) || distanceMeters <= 0) return 0;
+  const factor = lahoreTrafficFactor();
+  const osrmCalibrated = Number.isFinite(osrmSeconds) && osrmSeconds > 0
+    ? osrmSeconds * factor + Math.min(25, Math.max(8, distanceMeters / 250))
+    : (distanceMeters / 8.5) * (factor / 1.40) + 15;
+
+  if (Number.isFinite(valhallaSeconds) && valhallaSeconds > 0 && Number.isFinite(osrmSeconds) && osrmSeconds > 0) {
+    // Valhalla captures signalized turns well on OSM, but can overestimate when maxspeed tags are missing.
+    // Cap Valhalla's influence so it refines turn penalties without inflating long arterials.
+    const cappedValhalla = Math.min(valhallaSeconds, osrmSeconds * 1.85 + 20);
+    return Math.max(30, Math.round(osrmCalibrated * 0.78 + cappedValhalla * 0.22));
+  }
+  if (Number.isFinite(valhallaSeconds) && valhallaSeconds > 0) {
+    return Math.max(30, Math.round(valhallaSeconds * 0.78));
+  }
+  return Math.max(30, Math.round(osrmCalibrated));
+}
+
+function formatOsrmManeuver(step) {
+  const road = (step.name || '').trim();
+  const type = step.maneuver?.type || '';
+  const mod = (step.maneuver?.modifier || '').replace(/_/g, ' ');
+  if (type === 'depart') return road ? `Start on ${road}` : 'Start on local road';
+  if (type === 'roundabout' || type === 'rotary') {
+    const exit = step.maneuver?.exit ? ` (exit ${step.maneuver.exit})` : '';
+    return road ? `At roundabout${exit}, take ${road}` : `Take roundabout${exit}`;
+  }
+  if (type === 'turn' || type === 'end of road' || type === 'fork' || type === 'merge') {
+    const action = mod ? `Turn ${mod}` : 'Turn';
+    return road ? `${action} onto ${road}` : action;
+  }
+  if (type === 'continue' || type === 'new name') {
+    return road ? `Continue onto ${road}` : 'Continue straight';
+  }
+  return road ? `Follow ${road}` : 'Continue along road';
+}
+
+function parseOsrmSteps(leg) {
+  const raw = Array.isArray(leg?.steps) ? leg.steps : [];
+  const merged = [];
+  for (const step of raw) {
+    if (step.maneuver?.type === 'arrive') continue;
+    const meters = Math.round(step.distance || 0);
+    if (meters <= 0) continue;
+    const road = (step.name || '').trim();
+    const text = formatOsrmManeuver(step);
+    const prev = merged[merged.length - 1];
+    if (prev && road && prev.road === road && step.maneuver?.type !== 'roundabout') {
+      prev.meters += meters;
+    } else {
+      merged.push({ road, text, meters });
+    }
+  }
+  return merged;
+}
+
+// ---------- Tier 1: Google Maps Routes API v2 ----------
+
+async function fetchGoogleRouteV2(origin, destination, apiKey) {
+  const payload = await fetchJsonWithTimeout(
+    'https://routes.googleapis.com/directions/v2:computeRoutes',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline,routes.legs.steps.distanceMeters,routes.legs.steps.navigationInstruction',
+      },
+      body: JSON.stringify({
+        origin: { location: { latLng: { latitude: origin.lat, longitude: origin.lng } } },
+        destination: { location: { latLng: { latitude: destination.lat, longitude: destination.lng } } },
+        travelMode: 'DRIVE',
+        routingPreference: 'TRAFFIC_AWARE',
+        computeAlternativeRoutes: false,
+        languageCode: 'en-US',
+        units: 'METRIC',
+      }),
+    },
+    5500,
+  );
+  const route = payload?.routes?.[0];
+  if (!route || !Number.isFinite(route.distanceMeters)) return null;
+  const distance = Math.round(route.distanceMeters);
+  const duration = parseGoogleDurationSeconds(route.duration) || calibrateLahoreDriveSeconds(distance, 0);
+  const encoded = route.polyline?.encodedPolyline || '';
+  const coords = encoded ? decodePolyline(encoded, 1e5) : [];
+  const rawSteps = route.legs?.[0]?.steps || [];
+  const steps = rawSteps
+    .map(s => ({
+      road: '',
+      text: String(s.navigationInstruction?.instructions || 'Continue along road').replace(/\s+/g, ' ').trim(),
+      meters: Math.round(s.distanceMeters || 0),
+    }))
+    .filter(s => s.meters > 0);
+  return { distance, duration, coords, steps, source: 'google' };
+}
+
+async function fetchGoogleMatrixV2(origin, destinations, apiKey) {
+  const payload = await fetchJsonWithTimeout(
+    'https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask': 'originIndex,destinationIndex,distanceMeters,duration,status,condition',
+      },
+      body: JSON.stringify({
+        origins: [{ waypoint: { location: { latLng: { latitude: origin.lat, longitude: origin.lng } } } }],
+        destinations: destinations.map(d => ({
+          waypoint: { location: { latLng: { latitude: d.lat, longitude: d.lng } } },
+        })),
+        travelMode: 'DRIVE',
+        routingPreference: 'TRAFFIC_AWARE',
+      }),
+    },
+    6000,
+  );
+  if (!Array.isArray(payload)) return null;
+  const results = [];
+  for (const elem of payload) {
+    const idx = Number(elem?.destinationIndex);
+    if (!Number.isInteger(idx) || !destinations[idx]) continue;
+    if (elem.condition && elem.condition !== 'ROUTE_EXISTS') continue;
+    if (!Number.isFinite(elem.distanceMeters)) continue;
+    const distance = Math.round(elem.distanceMeters);
+    const duration = parseGoogleDurationSeconds(elem.duration) || calibrateLahoreDriveSeconds(distance, 0);
+    results.push({ id: destinations[idx].id, distance, duration, source: 'google' });
+  }
+  return results.length ? results : null;
+}
+
+// ---------- Tier 2: Calibrated OSRM + Valhalla Multi-Router ----------
+
+async function fetchOsrmRoute(origin, destination) {
+  const url = `https://router.project-osrm.org/route/v1/driving/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?overview=full&geometries=geojson&steps=true`;
+  const payload = await fetchJsonWithTimeout(url, {}, 4500);
+  const route = payload?.routes?.[0];
+  if (!route || !Number.isFinite(route.distance)) return null;
+  return {
+    distance: Math.round(route.distance),
+    rawDuration: Number(route.duration) || 0,
+    coords: (route.geometry?.coordinates || []).map(([lng, lat]) => [lat, lng]),
+    steps: parseOsrmSteps(route.legs?.[0]),
+  };
+}
+
+async function fetchValhallaRoute(origin, destination) {
+  const payload = await fetchJsonWithTimeout(
+    'https://valhalla1.openstreetmap.de/route',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        locations: [
+          { lat: origin.lat, lon: origin.lng },
+          { lat: destination.lat, lon: destination.lng },
+        ],
+        costing: 'auto',
+        units: 'kilometers',
+      }),
+    },
+    3200,
+  );
+  const leg = payload?.trip?.legs?.[0];
+  if (!leg || !Number.isFinite(leg.summary?.length)) return null;
+  return {
+    distance: Math.round(leg.summary.length * 1000),
+    rawDuration: Number(leg.summary.time) || 0,
+    coords: leg.shape ? decodePolyline(leg.shape, 1e6) : [],
+    steps: (leg.maneuvers || [])
+      .filter(m => Number(m.length) > 0 && m.type !== 4)
+      .map(m => ({
+        road: '',
+        text: String(m.instruction || 'Continue along road').trim(),
+        meters: Math.round(Number(m.length) * 1000),
+      })),
+  };
+}
+
+export async function computeRoute(origin, destination) {
+  const key = `${coordKey(origin.lat, origin.lng)}->${coordKey(destination.lat, destination.lng)}`;
+  const cached = cacheGet(routeCache, key);
+  if (cached) return cached;
+
+  const gKey = getGoogleServerKey();
+  if (gKey) {
+    try {
+      const gRoute = await fetchGoogleRouteV2(origin, destination, gKey);
+      if (gRoute) {
+        cacheSet(routeCache, key, gRoute, MAX_ROUTE_CACHE);
+        cacheSet(pairCache, key, { distance: gRoute.distance, duration: gRoute.duration, source: 'google' }, MAX_PAIR_CACHE);
+        return gRoute;
+      }
+    } catch {
+      // Fall through cleanly to calibrated road engine
+    }
+  }
+
+  const [osrmRes, valhallaRes] = await Promise.allSettled([
+    fetchOsrmRoute(origin, destination),
+    fetchValhallaRoute(origin, destination),
+  ]);
+  const osrm = osrmRes.status === 'fulfilled' ? osrmRes.value : null;
+  const valhalla = valhallaRes.status === 'fulfilled' ? valhallaRes.value : null;
+
+  if (!osrm && !valhalla) return null;
+
+  const primary = osrm || valhalla;
+  const distance = primary.distance;
+  const duration = calibrateLahoreDriveSeconds(
+    distance,
+    osrm?.rawDuration ?? null,
+    valhalla?.rawDuration ?? null,
+  );
+  const result = {
+    distance,
+    duration,
+    coords: primary.coords,
+    steps: primary.steps,
+    source: osrm && valhalla ? 'calibrated-multi' : 'calibrated-road',
+  };
+  cacheSet(routeCache, key, result, MAX_ROUTE_CACHE);
+  cacheSet(pairCache, key, { distance: result.distance, duration: result.duration, source: result.source }, MAX_PAIR_CACHE);
+  return result;
+}
+
+export async function computeDistanceMatrix(origin, destinations) {
+  const cleanDests = (Array.isArray(destinations) ? destinations : [])
+    .filter(d => d && Number.isFinite(Number(d.lat)) && Number.isFinite(Number(d.lng)))
+    .slice(0, 40)
+    .map(d => ({ id: d.id, lat: Number(d.lat), lng: Number(d.lng) }));
+
+  if (!cleanDests.length) return { entries: [], source: 'none' };
+
+  const entries = [];
+  const missing = [];
+  for (const dest of cleanDests) {
+    const key = `${coordKey(origin.lat, origin.lng)}->${coordKey(dest.lat, dest.lng)}`;
+    const hit = cacheGet(pairCache, key);
+    if (hit) {
+      entries.push({ id: dest.id, ...hit });
+    } else {
+      missing.push(dest);
+    }
+  }
+  if (!missing.length) {
+    return { entries, source: entries[0]?.source || 'cache' };
+  }
+
+  const gKey = getGoogleServerKey();
+  if (gKey) {
+    try {
+      const gEntries = await fetchGoogleMatrixV2(origin, missing, gKey);
+      if (gEntries && gEntries.length) {
+        for (const item of gEntries) {
+          const d = missing.find(x => x.id === item.id);
+          if (d) {
+            cacheSet(
+              pairCache,
+              `${coordKey(origin.lat, origin.lng)}->${coordKey(d.lat, d.lng)}`,
+              { distance: item.distance, duration: item.duration, source: 'google' },
+              MAX_PAIR_CACHE,
+            );
+          }
+          entries.push(item);
+        }
+        return { entries, source: 'google' };
+      }
+    } catch {
+      // Fall through cleanly to OSRM table
+    }
+  }
+
+  try {
+    const coords = [`${origin.lng},${origin.lat}`, ...missing.map(d => `${d.lng},${d.lat}`)].join(';');
+    const url = `https://router.project-osrm.org/table/v1/driving/${coords}?sources=0&annotations=distance,duration`;
+    const payload = await fetchJsonWithTimeout(url, {}, 5000);
+    const distances = payload?.distances?.[0] || [];
+    const durations = payload?.durations?.[0] || [];
+    missing.forEach((dest, idx) => {
+      const dist = distances[idx + 1];
+      const dur = durations[idx + 1];
+      if (Number.isFinite(dist)) {
+        const roundedDist = Math.round(dist);
+        const entry = {
+          distance: roundedDist,
+          duration: calibrateLahoreDriveSeconds(roundedDist, dur, null),
+          source: 'calibrated-road',
+        };
+        cacheSet(pairCache, `${coordKey(origin.lat, origin.lng)}->${coordKey(dest.lat, dest.lng)}`, entry, MAX_PAIR_CACHE);
+        entries.push({ id: dest.id, ...entry });
+      }
+    });
+  } catch {
+    // Return any cached entries cleanly
+  }
+
+  return { entries, source: entries[0]?.source || 'calibrated-road' };
+}
+
+export function isGoogleRoutesEnabled() {
+  return Boolean(getGoogleServerKey());
+}

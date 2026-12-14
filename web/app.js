@@ -122,15 +122,16 @@ const locationLabel = id => {
 const tile = name => `<span class="icon-tile">${icon(name)}</span>`;
 const meters = distance => distance < 1000 ? `${Math.round(distance)} m` : `${+(distance / 1000).toFixed(2)} km`;
 const matchDistance = match => match?.roadDistance ?? match?.distance ?? 0;
-const formatDuration = seconds => {
+const formatDuration = (seconds, exact = false) => {
   if (!Number.isFinite(seconds) || seconds <= 0) return '';
   const mins = Math.max(1, Math.round(seconds / 60));
+  const prefix = exact ? '' : '~';
   if (mins >= 60) {
     const hrs = Math.floor(mins / 60);
     const rem = mins % 60;
-    return rem ? `~${hrs} hr ${rem} min drive` : `~${hrs} hr drive`;
+    return rem ? `${prefix}${hrs} hr ${rem} min drive` : `${prefix}${hrs} hr drive`;
   }
-  return `~${mins} min drive`;
+  return `${prefix}${mins} min drive`;
 };
 const money = paisa => 'Rs ' + new Intl.NumberFormat('en-PK', {
   minimumFractionDigits: paisa % 100 ? 2 : 0, maximumFractionDigits: 2,
@@ -852,9 +853,13 @@ function renderDirectionsPanel(match, startId) {
   const origin = currentOriginFor(startId);
   const gmapsUrl = googleMapsDirectionsUrl(origin, locationNode(match.shop.node), match.shop.name);
   const shownDistance = matchDistance(match);
-  const durationLabel = formatDuration(match.roadDuration ?? match.roadRoute?.duration);
+  const routeSrc = match.roadRoute?.source || match.roadSource || '';
+  const isGoogle = routeSrc === 'google';
+  const durationLabel = formatDuration(match.roadDuration ?? match.roadRoute?.duration, isGoogle);
   const roadSteps = match.roadRoute?.steps;
-  const routeSource = roadSteps?.length ? 'Live road route' : 'Road estimate';
+  const routeSource = isGoogle
+    ? 'Google Maps live traffic'
+    : (roadSteps?.length ? 'Live road route' : 'Road estimate');
 
   const originPrefix = buyer.customOrigin
     ? `<p class="route-origin-note">From ${safe(buyer.customOrigin.label)} (near ${safe(locationNode(startId)?.area || locationName(startId))})</p>`
@@ -879,7 +884,8 @@ function renderDirectionsPanel(match, startId) {
 function resultCard(match, label, chosen, startId, index, loadingRoad = false) {
   const {shop, listing} = match;
   const distance = matchDistance(match);
-  const eta = formatDuration(match.roadDuration ?? match.roadRoute?.duration);
+  const isGoogle = (match.roadRoute?.source || match.roadSource) === 'google';
+  const eta = formatDuration(match.roadDuration ?? match.roadRoute?.duration, isGoogle);
   const tel = shop.phone.replace(/[^\d+]/g, '');
   const hasPhone = /[1-9]/.test(tel);
   const gmapsUrl = googleMapsDirectionsUrl(currentOriginFor(startId), locationNode(shop.node), shop.name);
@@ -962,7 +968,8 @@ function renderHud(match, start) {
   if (!hud) return;
   if (!match) { hud.hidden = true; return; }
   const startText = buyer.customOrigin ? buyer.customOrigin.label : locationName(start);
-  const eta = formatDuration(match.roadDuration ?? match.roadRoute?.duration);
+  const isGoogle = (match.roadRoute?.source || match.roadSource) === 'google';
+  const eta = formatDuration(match.roadDuration ?? match.roadRoute?.duration, isGoogle);
   hud.innerHTML = `<span class="hud-dot"></span>
     <span>${safe(startText)}</span><span class="hud-sep">→</span><strong>${safe(match.shop.name)}</strong>
     <span class="hud-sep">·</span><span class="hud-dist">${meters(matchDistance(match))}</span>
@@ -1064,15 +1071,17 @@ function showResults(result, start, selected = null, fetchLiveRoute = true, user
       for (const item of uniqueAll) {
         const entry = distMap.get(item.shop.node);
         if (entry && Number.isFinite(entry.distance)) {
-          if (item.roadDistance !== entry.distance) updated = true;
+          if (item.roadDistance !== entry.distance || item.roadDuration !== entry.duration) updated = true;
           item.roadDistance = entry.distance;
           item.roadDuration = entry.duration;
+          if (entry.source) item.roadSource = entry.source;
         }
       }
       if (match && selectedRoute) {
         match.roadDistance = selectedRoute.distance;
         match.roadDuration = selectedRoute.duration;
         match.roadRoute = selectedRoute;
+        if (selectedRoute.source) match.roadSource = selectedRoute.source;
         updated = true;
       }
       if (!updated) {
@@ -1097,6 +1106,7 @@ function showResults(result, start, selected = null, fetchLiveRoute = true, user
             nextMatch.roadDistance = route.distance;
             nextMatch.roadDuration = route.duration;
             nextMatch.roadRoute = route;
+            if (route.source) nextMatch.roadSource = route.source;
           }
           showResults(result, start, nextSelected, false, userPicked);
         });

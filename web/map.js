@@ -92,14 +92,49 @@ function parseOsrmSteps(leg) {
   return merged;
 }
 
+function lahoreTrafficFactor(now = new Date()) {
+  const pktHour = (now.getUTCHours() + 5 + now.getUTCMinutes() / 60) % 24;
+  if (pktHour >= 23 || pktHour < 7) return 1.18;
+  if ((pktHour >= 7.5 && pktHour < 10.5) || (pktHour >= 16.5 && pktHour < 21.0)) return 1.56;
+  return 1.40;
+}
+
 function estimateCityDriveSeconds(distanceMeters, osrmDurationSeconds) {
   if (!Number.isFinite(distanceMeters) || distanceMeters <= 0) return 0;
-  // OSRM returns ideal free-flow speed; adjust for real urban Lahore traffic, U-turns, and signals (~18 km/h avg).
-  const urbanEstimate = distanceMeters / 5.0 + 45;
-  const adjustedOsrm = Number.isFinite(osrmDurationSeconds) && osrmDurationSeconds > 0
-    ? osrmDurationSeconds * 2.1 + 30
-    : 0;
-  return Math.round(Math.max(urbanEstimate, adjustedOsrm));
+  const factor = lahoreTrafficFactor();
+  if (Number.isFinite(osrmDurationSeconds) && osrmDurationSeconds > 0) {
+    return Math.max(30, Math.round(osrmDurationSeconds * factor + Math.min(25, Math.max(8, distanceMeters / 250))));
+  }
+  return Math.max(30, Math.round((distanceMeters / 8.5) * (factor / 1.40) + 15));
+}
+
+function fetchGoogleDistanceMatrix(origin, destinations) {
+  const g = window.google;
+  if (!g?.maps?.DistanceMatrixService || !destinations.length) return Promise.resolve(null);
+  return new Promise(resolve => {
+    const svc = new g.maps.DistanceMatrixService();
+    const batch = destinations.slice(0, 25);
+    svc.getDistanceMatrix({
+      origins: [{lat: origin.lat, lng: origin.lng}],
+      destinations: batch.map(d => ({lat: d.lat, lng: d.lng})),
+      travelMode: g.maps.TravelMode.DRIVING,
+      drivingOptions: {departureTime: new Date(), trafficModel: g.maps.TrafficModel?.BEST_GUESS || 'bestguess'},
+    }, (response, status) => {
+      if (status !== 'OK' || !response?.rows?.[0]?.elements) {
+        resolve(null);
+        return;
+      }
+      const out = [];
+      response.rows[0].elements.forEach((el, idx) => {
+        if (el?.status === 'OK' && Number.isFinite(el.distance?.value)) {
+          const distance = Math.round(el.distance.value);
+          const duration = Math.round(el.duration_in_traffic?.value || el.duration?.value || estimateCityDriveSeconds(distance, 0));
+          out.push({id: batch[idx].id, distance, duration, source: 'google'});
+        }
+      });
+      resolve(out.length ? out : null);
+    });
+  });
 }
 
 export async function fetchRoadRoute(origin, destination) {
@@ -110,10 +145,28 @@ export async function fetchRoadRoute(origin, destination) {
     const gRoute = await fetchGoogleDirectionsRoute(origin, destination);
     if (gRoute) {
       routeCache.set(key, gRoute);
-      distanceCache.set(key, {distance: gRoute.distance, duration: gRoute.duration});
+      distanceCache.set(key, {distance: gRoute.distance, duration: gRoute.duration, source: 'google'});
       return gRoute;
     }
   }
+  // Tier 1/2: Server-side routing API (Google Maps Routes API v2 live traffic when configured, else calibrated OSRM+Valhalla)
+  try {
+    const apiUrl = `/api/route?oLat=${encodeURIComponent(origin.lat)}&oLng=${encodeURIComponent(origin.lng)}&dLat=${encodeURIComponent(destination.lat)}&dLng=${encodeURIComponent(destination.lng)}`;
+    const payload = await fetchJsonWithTimeout(apiUrl, 6500);
+    if (payload && Number.isFinite(payload.distance) && Array.isArray(payload.coords)) {
+      const parsed = {
+        distance: Math.round(payload.distance),
+        duration: Math.round(payload.duration || estimateCityDriveSeconds(payload.distance, 0)),
+        coords: payload.coords,
+        steps: Array.isArray(payload.steps) ? payload.steps : [],
+        source: payload.source || 'calibrated-road',
+      };
+      routeCache.set(key, parsed);
+      distanceCache.set(key, {distance: parsed.distance, duration: parsed.duration, source: parsed.source});
+      return parsed;
+    }
+  } catch {}
+  // Fallback for standalone local C++ binary without /api/route
   try {
     const url = `https://router.project-osrm.org/route/v1/driving/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?overview=full&geometries=geojson&steps=true`;
     const payload = await fetchJsonWithTimeout(url, 5500);
@@ -126,9 +179,10 @@ export async function fetchRoadRoute(origin, destination) {
       duration: estimateCityDriveSeconds(distance, route.duration),
       coords,
       steps: parseOsrmSteps(route.legs?.[0]),
+      source: 'calibrated-road',
     };
     routeCache.set(key, parsed);
-    distanceCache.set(key, {distance: parsed.distance, duration: parsed.duration});
+    distanceCache.set(key, {distance: parsed.distance, duration: parsed.duration, source: parsed.source});
     return parsed;
   } catch {
     return null;
@@ -149,6 +203,60 @@ export async function fetchRoadDistances(origin, destinations) {
     }
   }
   if (!missing.length) return output;
+
+  if (window.google?.maps?.DistanceMatrixService) {
+    const gEntries = await fetchGoogleDistanceMatrix(origin, missing);
+    if (gEntries?.length) {
+      for (const entry of gEntries) {
+        const dest = missing.find(d => d.id === entry.id);
+        if (dest) {
+          const val = {distance: entry.distance, duration: entry.duration, source: 'google'};
+          distanceCache.set(`${coordKey(origin)}->${coordKey(dest)}`, val);
+          output.set(dest.id, val);
+        }
+      }
+      if (output.size >= missing.length) return output;
+    }
+  }
+
+  // Server-side batch matrix (Google Maps Routes API v2 live traffic when configured, else calibrated server OSRM)
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6500);
+    try {
+      const response = await fetch('/api/distance-matrix', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          origin: {lat: origin.lat, lng: origin.lng},
+          destinations: missing.map(d => ({id: d.id, lat: d.lat, lng: d.lng})),
+        }),
+        signal: controller.signal,
+      });
+      if (response.ok) {
+        const payload = await response.json();
+        if (Array.isArray(payload?.entries) && payload.entries.length) {
+          for (const item of payload.entries) {
+            const dest = missing.find(d => d.id === item.id);
+            if (dest && Number.isFinite(item.distance)) {
+              const val = {
+                distance: Math.round(item.distance),
+                duration: Math.round(item.duration || estimateCityDriveSeconds(item.distance, 0)),
+                source: item.source || payload.source || 'calibrated-road',
+              };
+              distanceCache.set(`${coordKey(origin)}->${coordKey(dest)}`, val);
+              output.set(dest.id, val);
+            }
+          }
+          if (output.size) return output;
+        }
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {}
+
+  // Fallback for standalone local C++ binary
   try {
     const coords = [`${origin.lng},${origin.lat}`, ...missing.map(d => `${d.lng},${d.lat}`)].join(';');
     const url = `https://router.project-osrm.org/table/v1/driving/${coords}?sources=0&annotations=distance,duration`;
@@ -160,7 +268,7 @@ export async function fetchRoadDistances(origin, destinations) {
       const dur = durations[index + 1];
       if (Number.isFinite(dist)) {
         const roundedDist = Math.round(dist);
-        const entry = {distance: roundedDist, duration: estimateCityDriveSeconds(roundedDist, dur)};
+        const entry = {distance: roundedDist, duration: estimateCityDriveSeconds(roundedDist, dur), source: 'calibrated-road'};
         distanceCache.set(`${coordKey(origin)}->${coordKey(dest)}`, entry);
         output.set(dest.id, entry);
       }
@@ -1107,6 +1215,7 @@ function fetchGoogleDirectionsRoute(origin, destination) {
       origin: {lat: origin.lat, lng: origin.lng},
       destination: {lat: destination.lat, lng: destination.lng},
       travelMode: g.maps.TravelMode.DRIVING,
+      drivingOptions: {departureTime: new Date(), trafficModel: g.maps.TrafficModel?.BEST_GUESS || 'bestguess'},
     }, (response, status) => {
       if (status !== 'OK' || !response?.routes?.[0]?.legs?.[0]) {
         resolve(null);
@@ -1115,14 +1224,14 @@ function fetchGoogleDirectionsRoute(origin, destination) {
       const route = response.routes[0];
       const leg = route.legs[0];
       const distance = Math.round(leg.distance?.value || 0);
-      const duration = Math.round(leg.duration?.value || estimateCityDriveSeconds(distance, 0));
+      const duration = Math.round(leg.duration_in_traffic?.value || leg.duration?.value || estimateCityDriveSeconds(distance, 0));
       const coords = (route.overview_path || []).map(pt => [pt.lat(), pt.lng()]);
       const steps = (leg.steps || []).map(step => ({
         road: '',
         text: stripHtmlTags(step.instructions || 'Continue along road'),
         meters: Math.round(step.distance?.value || 0),
       })).filter(s => s.meters > 0);
-      resolve({distance, duration, coords, steps, provider: 'google'});
+      resolve({distance, duration, coords, steps, provider: 'google', source: 'google'});
     });
   });
 }

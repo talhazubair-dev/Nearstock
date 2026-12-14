@@ -58,7 +58,14 @@ export function initAiAssistant({ getContext, onShowOnMap, onReserveCard, buildM
       <button type="submit" class="primary ai-send-btn" id="ai-send-btn" aria-label="Send message">${icon('ArrowRight')}</button>
     </form>`;
 
+  const backdrop = document.createElement('div');
+  backdrop.id = 'ai-backdrop';
+  backdrop.className = 'ai-backdrop';
+  backdrop.setAttribute('aria-hidden', 'true');
+  backdrop.hidden = true;
+
   document.body.appendChild(fab);
+  document.body.appendChild(backdrop);
   document.body.appendChild(drawer);
 
   const fabOrb = createAiOrb(fab.querySelector('#ai-fab-orb'), { size: 40, detail: 4, particles: 44 });
@@ -88,8 +95,109 @@ export function initAiAssistant({ getContext, onShowOnMap, onReserveCard, buildM
   let isOpen = false;
   let busy = false;
   let thinkingStatusTimer = null;
+  let lockedScrollY = 0;
+  let scrollLocked = false;
   const cardRegistry = new Map();
   let cardSeq = 0;
+
+  function lockPageScroll() {
+    if (scrollLocked) return;
+    lockedScrollY = window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
+    scrollLocked = true;
+    document.documentElement.classList.add('ai-drawer-open');
+    document.body.classList.add('ai-drawer-open');
+    document.body.style.position = 'fixed';
+    document.body.style.top = `-${lockedScrollY}px`;
+    document.body.style.left = '0';
+    document.body.style.right = '0';
+    document.body.style.width = '100%';
+    document.body.style.overflow = 'hidden';
+  }
+
+  function unlockPageScroll() {
+    if (!scrollLocked) return;
+    const restoreY = lockedScrollY;
+    scrollLocked = false;
+    document.documentElement.classList.remove('ai-drawer-open');
+    document.body.classList.remove('ai-drawer-open');
+    document.body.style.position = '';
+    document.body.style.top = '';
+    document.body.style.left = '';
+    document.body.style.right = '';
+    document.body.style.width = '';
+    document.body.style.overflow = '';
+    const prevBehavior = document.documentElement.style.scrollBehavior;
+    document.documentElement.style.scrollBehavior = 'auto';
+    window.scrollTo(0, restoreY);
+    document.documentElement.style.scrollBehavior = prevBehavior;
+  }
+
+  // Strict iOS/Android/Desktop scroll containment inside the AI drawer
+  let touchStartX = 0;
+  let touchStartY = 0;
+  drawer.addEventListener('touchstart', event => {
+    if (event.touches.length !== 1) return;
+    touchStartX = event.touches[0].clientX;
+    touchStartY = event.touches[0].clientY;
+  }, { passive: true });
+
+  drawer.addEventListener('touchmove', event => {
+    if (!isOpen || event.touches.length !== 1) return;
+    const dx = event.touches[0].clientX - touchStartX;
+    const dy = event.touches[0].clientY - touchStartY;
+
+    const inPrompts = Boolean(event.target.closest?.('#ai-prompts'));
+    if (inPrompts && promptsEl.scrollWidth > promptsEl.clientWidth + 1 && Math.abs(dx) > Math.abs(dy)) {
+      const atLeft = promptsEl.scrollLeft <= 0;
+      const atRight = promptsEl.scrollLeft + promptsEl.clientWidth >= promptsEl.scrollWidth - 1;
+      if ((dx > 0 && atLeft) || (dx < 0 && atRight)) event.preventDefault();
+      return;
+    }
+
+    const inMessages = Boolean(event.target.closest?.('#ai-messages'));
+    if (inMessages) {
+      const canScrollY = messagesEl.scrollHeight > messagesEl.clientHeight + 1;
+      if (!canScrollY) {
+        event.preventDefault();
+        return;
+      }
+      const atTop = messagesEl.scrollTop <= 0;
+      const atBottom = messagesEl.scrollTop + messagesEl.clientHeight >= messagesEl.scrollHeight - 1;
+      if ((dy > 0 && atTop) || (dy < 0 && atBottom)) {
+        event.preventDefault();
+      }
+      return;
+    }
+
+    // Header, composer, or non-scrollable padding — never bleed scroll to background page
+    event.preventDefault();
+  }, { passive: false });
+
+  drawer.addEventListener('wheel', event => {
+    if (!isOpen) return;
+    const inPrompts = Boolean(event.target.closest?.('#ai-prompts'));
+    if (inPrompts && promptsEl.scrollWidth > promptsEl.clientWidth + 1 && Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+      return;
+    }
+    const inMessages = Boolean(event.target.closest?.('#ai-messages'));
+    if (inMessages && messagesEl.scrollHeight > messagesEl.clientHeight + 1) {
+      const atTop = messagesEl.scrollTop <= 0;
+      const atBottom = messagesEl.scrollTop + messagesEl.clientHeight >= messagesEl.scrollHeight - 1;
+      if ((event.deltaY < 0 && atTop) || (event.deltaY > 0 && atBottom)) {
+        event.preventDefault();
+      }
+      return;
+    }
+    event.preventDefault();
+  }, { passive: false });
+
+  backdrop.addEventListener('touchmove', event => {
+    if (isOpen) event.preventDefault();
+  }, { passive: false });
+  backdrop.addEventListener('wheel', event => {
+    if (isOpen) event.preventDefault();
+  }, { passive: false });
+  backdrop.addEventListener('click', () => setOpen(false));
 
   // Interactive 3D parallax + frosted specular spotlight tracking on drawer header
   headEl.addEventListener('pointermove', event => {
@@ -393,6 +501,9 @@ export function initAiAssistant({ getContext, onShowOnMap, onReserveCard, buildM
     const g = window.gsap && !reducedMotion() ? window.gsap : null;
 
     if (isOpen) {
+      lockPageScroll();
+      backdrop.hidden = false;
+      backdrop.classList.add('is-open');
       drawer.hidden = false;
       drawer.classList.add('is-open');
       fab.classList.add('is-hidden');
@@ -407,9 +518,13 @@ export function initAiAssistant({ getContext, onShowOnMap, onReserveCard, buildM
           { y: 26, scale: 0.93, opacity: 0 },
           { y: 0, scale: 1, opacity: 1, duration: 0.42, ease: 'power4.out', clearProps: 'transform,opacity' });
       }
-      requestAnimationFrame(() => input.focus());
+      const isTouchDevice = Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+      if (!isTouchDevice) requestAnimationFrame(() => input.focus());
     } else {
       clearInterval(thinkingStatusTimer);
+      unlockPageScroll();
+      backdrop.classList.remove('is-open');
+      backdrop.hidden = true;
       fab.classList.remove('is-hidden');
       fabOrb.setActive(true);
       fabOrb.pulse();
@@ -448,9 +563,12 @@ export function initAiAssistant({ getContext, onShowOnMap, onReserveCard, buildM
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && isOpen) setOpen(false);
   });
+  window.addEventListener('hashchange', () => {
+    if (isOpen) setOpen(false);
+  });
   document.addEventListener('pointerdown', event => {
     if (!isOpen) return;
-    if (drawer.contains(event.target) || fab.contains(event.target)) return;
+    if (drawer.contains(event.target) || fab.contains(event.target) || event.target === backdrop) return;
     setOpen(false);
   });
 
