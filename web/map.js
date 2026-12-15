@@ -715,27 +715,27 @@ function buildCircleGeoJson(lat, lng, radiusMeters, steps = 64) {
 }
 
 const LAHORE_LANDMARKS = [
-  {name: 'NASTP (NIIT Lahore)', full: 'National Aerospace Science & Technology Park · NIIT', area: '69 Abid Majeed Rd, Lahore Cantt', lat: 31.521246, lng: 74.387905, kind: 'edu'},
-  {name: 'LUMS', full: 'Lahore University of Management Sciences', area: 'Sector U, DHA Phase 3', lat: 31.4706, lng: 74.4094, kind: 'edu'},
-  {name: 'FAST-NUCES Lahore', full: 'National University of Computer & Emerging Sciences', area: '852-B Milaad St, Faisal Town', lat: 31.4815, lng: 74.3030, kind: 'edu'},
-  {name: 'UMT Lahore', full: 'University of Management & Technology', area: 'C-II, Johar Town', lat: 31.4510, lng: 74.2925, kind: 'edu'},
-  {name: 'UCP Lahore', full: 'University of Central Punjab', area: '1 Khayaban-e-Jinnah, Johar Town', lat: 31.4469, lng: 74.2682, kind: 'edu'},
-  {name: 'Punjab University', full: 'University of the Punjab (Quaid-e-Azam Campus)', area: 'Canal Bank Rd, New Campus', lat: 31.4988, lng: 74.2997, kind: 'edu'},
-  {name: 'UET Lahore', full: 'University of Engineering & Technology', area: 'G.T. Road, Baghbanpura', lat: 31.5799, lng: 74.3563, kind: 'edu'},
-  {name: 'COMSATS Lahore', full: 'COMSATS University Islamabad, Lahore Campus', area: '1.5 km Defence Rd, Off Raiwind Rd', lat: 31.4027, lng: 74.2126, kind: 'edu'},
-  {name: 'FCCU Lahore', full: 'Forman Christian College University', area: 'Zahoor Elahi Rd, Gulberg III', lat: 31.5236, lng: 74.3318, kind: 'edu'},
-  {name: 'GCU Lahore', full: 'Government College University', area: 'Katchery Rd, Lower Mall', lat: 31.5732, lng: 74.3079, kind: 'edu'},
-  {name: 'Arfa Tower · ITU', full: 'Arfa Software Technology Park & ITU', area: 'Ferozepur Rd, Model Town', lat: 31.4758, lng: 74.3426, kind: 'edu'},
-  {name: 'Lahore Garrison Univ.', full: 'Lahore Garrison University', area: 'Sector C, DHA Phase 6', lat: 31.4586, lng: 74.4426, kind: 'edu'},
-  {name: 'Kinnaird College', full: 'Kinnaird College for Women', area: '93 Jail Rd, GOR-I', lat: 31.5472, lng: 74.3374, kind: 'edu'},
-  {name: 'Shaukat Khanum Hospital', full: 'Shaukat Khanum Memorial Cancer Hospital', area: '7A Block R3, Johar Town', lat: 31.4626, lng: 74.2772, kind: 'med'},
-  {name: 'Doctors Hospital', full: 'Doctors Hospital & Medical Centre', area: '152-G/1 Canal Bank, Johar Town', lat: 31.4793, lng: 74.2799, kind: 'med'},
-  {name: 'CMH Lahore', full: 'Combined Military Hospital', area: 'Abdur Rehman Rd, Lahore Cantt', lat: 31.5318, lng: 74.3775, kind: 'med'},
-  {name: 'Emporium Mall', full: 'Nishat Emporium Mall', area: 'Abdul Haque Rd, Johar Town', lat: 31.4673, lng: 74.2660, kind: 'mall'},
-  {name: 'Packages Mall', full: 'Packages Mall Lahore', area: 'Walton Rd, Nishtar Town', lat: 31.4718, lng: 74.3550, kind: 'mall'},
-  {name: 'Fortress Square Mall', full: 'Fortress Square Shopping Mall', area: 'Fortress Stadium, Lahore Cantt', lat: 31.5334, lng: 74.3616, kind: 'mall'},
-  {name: 'Dolmen Mall DHA', full: 'Dolmen Mall Lahore', area: 'DHA Phase 6', lat: 31.4638, lng: 74.4077, kind: 'mall'},
-  {name: 'Allama Iqbal Intl Airport', full: 'Allama Iqbal International Airport (LHE)', area: 'Airport Rd, Lahore Cantt', lat: 31.5216, lng: 74.4036, kind: 'hub'},
+  {name: 'NASTP (NIIT Lahore)', full: 'NASTP Institute of Information Technology · NASTP Delta', area: '69 Abid Majeed Rd, Cantt, Lahore', lat: 31.5222597, lng: 74.3901973, kind: 'edu'},
+  {name: 'LUMS', full: 'Lahore University of Management Sciences', area: 'Sector U, DHA Phase 3', lat: 31.470326, lng: 74.409744, kind: 'edu'},
+  {name: 'FAST-NUCES Lahore', full: 'National University of Computer & Emerging Sciences', area: '852-B Milaad St, Faisal Town', lat: 31.481500, lng: 74.303000, kind: 'edu'},
+  {name: 'UMT Lahore', full: 'University of Management & Technology', area: 'C-II, Johar Town', lat: 31.451445, lng: 74.294085, kind: 'edu'},
+  {name: 'UCP Lahore', full: 'University of Central Punjab', area: '1 Khayaban-e-Jinnah, Johar Town', lat: 31.447295, lng: 74.268077, kind: 'edu'},
+  {name: 'Punjab University', full: 'University of the Punjab (Quaid-e-Azam Campus)', area: 'Canal Bank Rd, New Campus', lat: 31.493256, lng: 74.295028, kind: 'edu'},
+  {name: 'UET Lahore', full: 'University of Engineering & Technology', area: 'G.T. Road, Baghbanpura', lat: 31.579934, lng: 74.354649, kind: 'edu'},
+  {name: 'COMSATS Lahore', full: 'COMSATS University Islamabad, Lahore Campus', area: '1.5 km Defence Rd, Off Raiwind Rd', lat: 31.402261, lng: 74.209416, kind: 'edu'},
+  {name: 'FCCU Lahore', full: 'Forman Christian College University', area: 'Zahoor Elahi Rd, Gulberg III', lat: 31.521485, lng: 74.333890, kind: 'edu'},
+  {name: 'GCU Lahore', full: 'Government College University', area: 'Katchery Rd, Lower Mall', lat: 31.573152, lng: 74.308354, kind: 'edu'},
+  {name: 'Arfa Tower · ITU', full: 'Arfa Software Technology Park & ITU', area: 'Ferozepur Rd, Model Town', lat: 31.476072, lng: 74.342623, kind: 'edu'},
+  {name: 'Lahore Garrison Univ.', full: 'Lahore Garrison University', area: 'Sector C, DHA Phase 6', lat: 31.463900, lng: 74.442700, kind: 'edu'},
+  {name: 'Kinnaird College', full: 'Kinnaird College for Women', area: '93 Jail Rd, GOR-I', lat: 31.537767, lng: 74.340485, kind: 'edu'},
+  {name: 'Shaukat Khanum Hospital', full: 'Shaukat Khanum Memorial Cancer Hospital', area: '7A Block R3, Johar Town', lat: 31.448210, lng: 74.271850, kind: 'med'},
+  {name: 'Doctors Hospital', full: 'Doctors Hospital & Medical Centre', area: '152-G/1 Canal Bank, Johar Town', lat: 31.479470, lng: 74.280021, kind: 'med'},
+  {name: 'CMH Lahore', full: 'Combined Military Hospital', area: 'Abdur Rehman Rd, Lahore Cantt', lat: 31.541618, lng: 74.372196, kind: 'med'},
+  {name: 'Emporium Mall', full: 'Nishat Emporium Mall', area: 'Abdul Haque Rd, Johar Town', lat: 31.466828, lng: 74.265847, kind: 'mall'},
+  {name: 'Packages Mall', full: 'Packages Mall Lahore', area: 'Walton Rd, Nishtar Town', lat: 31.471391, lng: 74.356638, kind: 'mall'},
+  {name: 'Fortress Square Mall', full: 'Fortress Square Shopping Mall', area: 'Fortress Stadium, Lahore Cantt', lat: 31.532358, lng: 74.363127, kind: 'mall'},
+  {name: 'Dolmen Mall DHA', full: 'Dolmen Mall Lahore', area: 'DHA Phase 6', lat: 31.466899, lng: 74.435840, kind: 'mall'},
+  {name: 'Allama Iqbal Intl Airport', full: 'Allama Iqbal International Airport (LHE)', area: 'Airport Rd, Lahore Cantt', lat: 31.519498, lng: 74.401024, kind: 'hub'},
 ];
 
 const LAHORE_LANDMARKS_FC = {
@@ -838,7 +838,8 @@ function createMapLibreEngine(maplibregl, container, data, nodes, shopsByNode, o
       event.preventDefault();
       singleStart = null;
       hideTouchHint();
-      pinchState = getPinchMetrics(event.touches);
+      const m = getPinchMetrics(event.touches);
+      pinchState = {...m, startDist: m.dist, isPinching: false};
     }
   }, {passive: false, capture: true});
 
@@ -852,18 +853,27 @@ function createMapLibreEngine(maplibregl, container, data, nodes, shopsByNode, o
       if (pinchState) {
         const dx = next.midX - pinchState.midX;
         const dy = next.midY - pinchState.midY;
-        const scale = pinchState.dist > 8 ? next.dist / pinchState.dist : 1;
+        if (!pinchState.isPinching && Math.abs(next.dist - pinchState.startDist) > 18) {
+          pinchState.isPinching = true;
+        }
+        if (pinchState.isPinching && pinchState.dist > 8) {
+          const scale = next.dist / pinchState.dist;
+          if (Math.abs(scale - 1) > 0.003) {
+            const rect = mapEl.getBoundingClientRect();
+            const around = map.unproject([next.midX - rect.left, next.midY - rect.top]);
+            const nextZoom = Math.min(19, Math.max(2, map.getZoom() + Math.log2(scale)));
+            map.jumpTo({zoom: nextZoom, around});
+          }
+        }
         if (dx !== 0 || dy !== 0) {
           map.panBy([-dx, -dy], {animate: false});
         }
-        if (Math.abs(scale - 1) > 0.002) {
-          const rect = mapEl.getBoundingClientRect();
-          const around = map.unproject([next.midX - rect.left, next.midY - rect.top]);
-          const nextZoom = Math.min(19, Math.max(2, map.getZoom() + Math.log2(scale)));
-          map.jumpTo({zoom: nextZoom, around});
-        }
+        pinchState.midX = next.midX;
+        pinchState.midY = next.midY;
+        pinchState.dist = next.dist;
+      } else {
+        pinchState = {...next, startDist: next.dist, isPinching: false};
       }
-      pinchState = next;
     } else if (event.touches.length === 1 && singleStart) {
       const moved = Math.hypot(
         event.touches[0].clientX - singleStart.x,
@@ -883,14 +893,23 @@ function createMapLibreEngine(maplibregl, container, data, nodes, shopsByNode, o
   mapEl.addEventListener('touchend', endTouch, {passive: true, capture: true});
   mapEl.addEventListener('touchcancel', endTouch, {passive: true, capture: true});
 
-  // Laptop trackpad two-finger horizontal/diagonal pan (while pinch & mouse wheel zoom smoothly)
+  // Laptop trackpad 2-finger pan in ALL 4 directions (up, down, left, right) while trackpad pinch (ctrlKey) & mouse wheel zoom smoothly
+  let trackpadPanUntil = 0;
   mapEl.addEventListener('wheel', event => {
     if (options.hero && !isFullscreen) return;
-    if (!event.ctrlKey && !event.metaKey && Math.abs(event.deltaX) > 0) {
-      event.preventDefault();
-      event.stopPropagation();
-      map.panBy([event.deltaX, event.deltaY], {animate: false});
-    }
+    if (event.ctrlKey || event.metaKey) return; // Trackpad pinch or Ctrl+scroll -> let MapLibre scrollZoom handle zoom
+    const now = performance.now();
+    const absY = Math.abs(event.deltaY);
+    const isMouseWheelNotch =
+      event.deltaMode !== 0
+      || (event.deltaX === 0 && absY >= 95 && Number.isInteger(event.deltaY)
+        && (absY % 100 === 0 || absY % 120 === 0) && now > trackpadPanUntil);
+    if (isMouseWheelNotch) return; // Physical mouse scroll wheel -> let MapLibre scrollZoom handle zoom
+    // Trackpad two-finger swipe (up, down, left, or right) -> pan smoothly instead of zooming!
+    trackpadPanUntil = now + 260;
+    event.preventDefault();
+    event.stopPropagation();
+    map.panBy([event.deltaX, event.deltaY], {animate: false});
   }, {passive: false, capture: true});
 
   const activePopup = new maplibregl.Popup({
