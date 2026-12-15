@@ -242,10 +242,13 @@ async function fetchGoogleMatrixV2(origin, destinations, apiKey) {
   return results.length ? results : null;
 }
 
-// ---------- Tier 2: TomTom Live Traffic Routing (Card-Free, Real-Time Traffic) ----------
+// ---------- Tier 2: TomTom Orbis Maps v2 Live Traffic Routing (Card-Free, Real-Time Traffic) ----------
 
 async function fetchTomTomRoute(origin, destination, apiKey) {
-  const url = `https://api.tomtom.com/routing/1/calculateRoute/${origin.lat},${origin.lng}:${destination.lat},${destination.lng}/json?traffic=true&travelMode=car&routeType=fastest&instructionsType=text&language=en-US&key=${encodeURIComponent(apiKey)}`;
+  if (Math.abs(origin.lat - destination.lat) < 1e-6 && Math.abs(origin.lng - destination.lng) < 1e-6) {
+    return { distance: 0, duration: 0, coords: [[origin.lat, origin.lng]], steps: [], source: 'tomtom' };
+  }
+  const url = `https://api.tomtom.com/maps/orbis/routing/calculateRoute/${origin.lat},${origin.lng}:${destination.lat},${destination.lng}/json?apiVersion=2&traffic=live&travelMode=car&routeType=fast&instructionsType=text&guidanceVersion=2&instructionPhonetics=none&language=en-US&key=${encodeURIComponent(apiKey)}`;
   const payload = await fetchJsonWithTimeout(url, {}, 5500);
   const route = payload?.routes?.[0];
   if (!route || !Number.isFinite(route.summary?.lengthInMeters)) return null;
@@ -261,39 +264,38 @@ async function fetchTomTomRoute(origin, destination, apiKey) {
     const nextOffset = rawInst[i + 1]?.routeOffsetInMeters ?? distance;
     const segMeters = Math.max(0, Math.round(nextOffset - (inst.routeOffsetInMeters || 0)));
     if (segMeters <= 0) continue;
-    steps.push({
-      road: String(inst.street || '').trim(),
-      text: String(inst.message || 'Continue along road').replace(/\s+/g, ' ').trim(),
-      meters: segMeters,
-    });
+    const text = String(inst.instructionMessage || inst.message || 'Continue along road').replace(/\s+/g, ' ').trim();
+    const road = String(inst.nextRoadInfo?.streetName?.text || inst.street || '').trim();
+    steps.push({ road, text, meters: segMeters });
   }
   return { distance, duration, coords, steps, source: 'tomtom' };
 }
 
 async function fetchTomTomMatrix(origin, destinations, apiKey) {
-  const payload = await fetchJsonWithTimeout(
-    `https://api.tomtom.com/routing/matrix/2?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        origins: [{ point: { latitude: origin.lat, longitude: origin.lng } }],
-        destinations: destinations.map(d => ({ point: { latitude: d.lat, longitude: d.lng } })),
-        options: { travelMode: 'car', routeType: 'fastest', traffic: 'live' },
-      }),
-    },
-    6000,
-  );
-  const rows = Array.isArray(payload?.data) ? payload.data : [];
-  if (!rows.length) return null;
+  // Query TomTom Orbis Maps v2 in small parallel batches (respects 5 QPS free tier) so every shop card
+  // matches the exact same Orbis street network + real-time traffic as calculateRoute.
   const results = [];
-  for (const row of rows) {
-    const idx = Number(row?.destinationIndex);
-    const summary = row?.routeSummary;
-    if (!Number.isInteger(idx) || !destinations[idx] || !summary || !Number.isFinite(summary.lengthInMeters)) continue;
-    const distance = Math.round(summary.lengthInMeters);
-    const duration = Math.round(summary.travelTimeInSeconds || calibrateLahoreDriveSeconds(distance, 0));
-    results.push({ id: destinations[idx].id, distance, duration, source: 'tomtom' });
+  const batchLimit = destinations.slice(0, 12);
+  const chunkSize = 4;
+  for (let i = 0; i < batchLimit.length; i += chunkSize) {
+    const chunk = batchLimit.slice(i, i + chunkSize);
+    const settled = await Promise.allSettled(
+      chunk.map(async dest => {
+        if (Math.abs(origin.lat - dest.lat) < 1e-6 && Math.abs(origin.lng - dest.lng) < 1e-6) {
+          return { id: dest.id, distance: 0, duration: 0, source: 'tomtom' };
+        }
+        const url = `https://api.tomtom.com/maps/orbis/routing/calculateRoute/${origin.lat},${origin.lng}:${dest.lat},${dest.lng}/json?apiVersion=2&traffic=live&travelMode=car&routeType=fast&key=${encodeURIComponent(apiKey)}`;
+        const payload = await fetchJsonWithTimeout(url, {}, 4800);
+        const route = payload?.routes?.[0];
+        if (!route || !Number.isFinite(route.summary?.lengthInMeters)) return null;
+        const distance = Math.round(route.summary.lengthInMeters);
+        const duration = Math.round(route.summary.travelTimeInSeconds || calibrateLahoreDriveSeconds(distance, 0));
+        return { id: dest.id, distance, duration, source: 'tomtom' };
+      }),
+    );
+    for (const s of settled) {
+      if (s.status === 'fulfilled' && s.value) results.push(s.value);
+    }
   }
   return results.length ? results : null;
 }
