@@ -541,10 +541,11 @@ export async function fetchMapStyle(mode = 'light', traffic = false) {
     const res = await fetch(url, { signal: controller.signal });
     if (!res.ok) return null;
     const styleJson = await res.json();
-    // Request crisp English labels across Lahore on the vector tile source
+    // Request crisp English labels across Lahore and cap vector overzoom at z=16 so zooming z16..19 is instant 60 FPS on GPU
     const vt = styleJson?.sources?.vectorTiles;
     if (vt && Array.isArray(vt.tiles)) {
       vt.tiles = vt.tiles.map(t => (t.includes('language=') ? t : `${t}${t.includes('?') ? '&' : '?'}language=en-GB`));
+      vt.maxzoom = 16;
     }
     styleCache.set(cacheKey, { value: styleJson, expiresAt: Date.now() + STYLE_CACHE_TTL_MS });
     return styleJson;

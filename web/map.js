@@ -710,8 +710,7 @@ function createMapLibreEngine(maplibregl, container, data, nodes, shopsByNode, o
   let activeMarkers = [];
   const markersByNode = new Map();
 
-  const isTouchDevice = Boolean(window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window);
-  const styleUrlFor = () => `/api/map-style?mode=${satellite ? 'satellite' : (darkMode ? 'dark' : 'light')}&traffic=${trafficOn ? 1 : 0}`;
+  const styleUrlFor = () => `/api/map-style?mode=${satellite ? 'satellite' : (darkMode ? 'dark' : 'light')}&traffic=${trafficOn ? 1 : 0}&v=2`;
 
   const map = new maplibregl.Map({
     container: mapEl,
@@ -721,23 +720,115 @@ function createMapLibreEngine(maplibregl, container, data, nodes, shopsByNode, o
     minZoom: 2,
     maxZoom: 19,
     attributionControl: false,
+    dragPan: true,
     dragRotate: false,
     pitchWithRotate: false,
     touchPitch: false,
-    cooperativeGestures: isTouchDevice,
-    locale: {
-      'CooperativeGesturesHandler.MobileHelpText': 'Use two fingers to move & zoom the map',
-      'CooperativeGesturesHandler.WindowsHelpText': 'Use Ctrl + scroll to zoom the map',
-      'CooperativeGesturesHandler.MacHelpText': 'Use ⌘ + scroll to zoom the map',
-    },
+    cooperativeGestures: false,
+    fadeDuration: 0,
+    maxTileCacheSize: 256,
+    refreshExpiredTiles: false,
   });
 
-  if (!isTouchDevice && options.hero) {
+  // Disable built-in touch rotation/pinch so our atomic 2-finger pan + pinch handler owns touch cleanly
+  map.touchZoomRotate.disable();
+  if (options.hero) {
     map.scrollZoom.disable();
   }
-  // Ensure smooth responsive wheel zoom speed on desktop
-  map.scrollZoom.setWheelZoomRate(1 / 240);
-  map.scrollZoom.setZoomRate(1 / 80);
+  map.scrollZoom.setWheelZoomRate(1 / 180);
+  map.scrollZoom.setZoomRate(1 / 60);
+
+  // Unified Mouse + Trackpad + Two-Finger Touch Gestures (works identically on iPhone, Android, and Windows/Mac laptops!)
+  const touchHint = document.createElement('div');
+  touchHint.className = 'map-touch-hint';
+  touchHint.textContent = 'Use two fingers to move the map';
+  touchHint.setAttribute('aria-hidden', 'true');
+  container.appendChild(touchHint);
+
+  const showTouchHint = () => touchHint.classList.add('visible');
+  const hideTouchHint = () => touchHint.classList.remove('visible');
+
+  let singleStart = null;
+  let pinchState = null;
+
+  mapEl.addEventListener('pointerdown', event => {
+    if (event.pointerType !== 'touch') map.dragPan.enable();
+    else map.dragPan.disable();
+  }, {capture: true});
+
+  const getPinchMetrics = touches => {
+    const t0 = touches[0];
+    const t1 = touches[1];
+    return {
+      midX: (t0.clientX + t1.clientX) * 0.5,
+      midY: (t0.clientY + t1.clientY) * 0.5,
+      dist: Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY),
+    };
+  };
+
+  mapEl.addEventListener('touchstart', event => {
+    map.dragPan.disable();
+    if (event.touches.length === 1) {
+      pinchState = null;
+      singleStart = {x: event.touches[0].clientX, y: event.touches[0].clientY};
+    } else if (event.touches.length >= 2) {
+      event.preventDefault();
+      singleStart = null;
+      hideTouchHint();
+      pinchState = getPinchMetrics(event.touches);
+    }
+  }, {passive: false, capture: true});
+
+  mapEl.addEventListener('touchmove', event => {
+    if (event.touches.length >= 2) {
+      event.preventDefault();
+      event.stopPropagation();
+      singleStart = null;
+      hideTouchHint();
+      const next = getPinchMetrics(event.touches);
+      if (pinchState) {
+        const dx = next.midX - pinchState.midX;
+        const dy = next.midY - pinchState.midY;
+        const scale = pinchState.dist > 8 ? next.dist / pinchState.dist : 1;
+        if (dx !== 0 || dy !== 0) {
+          map.panBy([-dx, -dy], {animate: false});
+        }
+        if (Math.abs(scale - 1) > 0.002) {
+          const rect = mapEl.getBoundingClientRect();
+          const around = map.unproject([next.midX - rect.left, next.midY - rect.top]);
+          const nextZoom = Math.min(19, Math.max(2, map.getZoom() + Math.log2(scale)));
+          map.jumpTo({zoom: nextZoom, around});
+        }
+      }
+      pinchState = next;
+    } else if (event.touches.length === 1 && singleStart) {
+      const moved = Math.hypot(
+        event.touches[0].clientX - singleStart.x,
+        event.touches[0].clientY - singleStart.y,
+      );
+      if (moved > 12) showTouchHint();
+    }
+  }, {passive: false, capture: true});
+
+  const endTouch = event => {
+    if (event.touches.length < 2) pinchState = null;
+    if (event.touches.length === 0) {
+      singleStart = null;
+      hideTouchHint();
+    }
+  };
+  mapEl.addEventListener('touchend', endTouch, {passive: true, capture: true});
+  mapEl.addEventListener('touchcancel', endTouch, {passive: true, capture: true});
+
+  // Laptop trackpad two-finger horizontal/diagonal pan (while pinch & mouse wheel zoom smoothly)
+  mapEl.addEventListener('wheel', event => {
+    if (options.hero && !isFullscreen) return;
+    if (!event.ctrlKey && !event.metaKey && Math.abs(event.deltaX) > 0) {
+      event.preventDefault();
+      event.stopPropagation();
+      map.panBy([event.deltaX, event.deltaY], {animate: false});
+    }
+  }, {passive: false, capture: true});
 
   const activePopup = new maplibregl.Popup({
     offset: 18,
@@ -1094,7 +1185,7 @@ function createMapLibreEngine(maplibregl, container, data, nodes, shopsByNode, o
     update(next) { paintOverlay(next, true); },
     zoom(delta) {
       const target = Math.min(19, Math.max(2, map.getZoom() + (delta > 0 ? 1 : -1)));
-      map.zoomTo(target, {duration: 220});
+      map.zoomTo(target, {duration: 140});
     },
     setSatellite(enabled) {
       if (satellite === Boolean(enabled)) return;
@@ -1130,10 +1221,8 @@ function createMapLibreEngine(maplibregl, container, data, nodes, shopsByNode, o
     setFullscreen(enabled) {
       isFullscreen = Boolean(enabled);
       clearTimeout(exitRecenterTimer);
-      if (!isTouchDevice) {
-        if (isFullscreen) map.scrollZoom.enable();
-        else if (options.hero) map.scrollZoom.disable();
-      }
+      if (isFullscreen) map.scrollZoom.enable();
+      else if (options.hero) map.scrollZoom.disable();
       requestAnimationFrame(() => map.resize());
       setTimeout(() => map.resize(), 90);
       if (!isFullscreen && options.hero) {
@@ -1148,6 +1237,7 @@ function createMapLibreEngine(maplibregl, container, data, nodes, shopsByNode, o
     },
     disconnect() {
       clearTimeout(exitRecenterTimer);
+      touchHint.remove();
       resizeObserver.disconnect();
       activePopup.remove();
       clearHtmlMarkers();

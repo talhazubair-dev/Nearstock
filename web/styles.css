@@ -448,7 +448,7 @@ html.entry-gate-pending body>:not(#role-gate){opacity:0!important;pointer-events
 .map-viewport,.real-map-canvas,.map-shell canvas.fallback-canvas{display:block;width:100%;height:100%}
 .map-viewport{position:relative}
 .map-viewport,.real-map-canvas{overscroll-behavior:contain;-webkit-user-select:none;user-select:none}
-.leaflet-container.leaflet-touch-drag{touch-action:pan-y!important}
+.leaflet-container.leaflet-touch-drag,.maplibregl-canvas-container{touch-action:pan-y!important}
 .map-touch-hint{
   position:absolute;inset:0;z-index:620;pointer-events:none;
   display:grid;place-items:center;padding:16px;
@@ -1156,6 +1156,7 @@ select::-ms-expand{display:none}
 }
 .buyer-workspace.is-fullscreen .buyer-dock,.buyer-workspace.is-fullscreen .dock-reopen{display:none!important}
 .is-fullscreen .leaflet-container{touch-action:pan-y!important}
+.is-fullscreen .maplibregl-canvas-container{touch-action:none!important}
 body.map-fullscreen-open{overflow:hidden}
 body.map-fullscreen-open .mobile-tabbar{display:none!important}
 
