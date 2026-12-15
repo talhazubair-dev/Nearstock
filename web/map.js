@@ -8,6 +8,7 @@ const colors = {
 };
 
 let leafletPromise = null;
+let mapLibrePromise = null;
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch =>
@@ -364,6 +365,36 @@ function injectScript(src, timeoutMs = 6500) {
   });
 }
 
+function hasWebGLSupport() {
+  try {
+    const canvas = document.createElement('canvas');
+    return Boolean(canvas.getContext('webgl2') || canvas.getContext('webgl'));
+  } catch {
+    return false;
+  }
+}
+
+function loadMapLibre() {
+  if (window.maplibregl) return Promise.resolve(window.maplibregl);
+  if (mapLibrePromise) return mapLibrePromise;
+  const cdns = [
+    ['https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css', 'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js'],
+    ['https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css', 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js'],
+  ];
+  mapLibrePromise = (async () => {
+    for (const [css, js] of cdns) {
+      try {
+        await injectStylesheet(css);
+        await injectScript(js, 5500);
+        if (window.maplibregl) return window.maplibregl;
+      } catch {}
+    }
+    mapLibrePromise = null;
+    throw new Error('MapLibre unavailable');
+  })();
+  return mapLibrePromise;
+}
+
 function loadLeaflet() {
   if (window.L) return Promise.resolve(window.L);
   if (leafletPromise) return leafletPromise;
@@ -625,20 +656,504 @@ function createCanvasEngine(container, data, nodes, shopNodes, groups, initial) 
 
 // ---------- Interactive Map Renderer (Plots C++ Dijkstra Graph & KD-Tree Results) ----------
 
-function makePin(L, kind, label = '') {
+function makePinHtml(kind, label = '') {
   const glyph = kind === 'origin'
     ? '<span class="ns-pin-dot"></span>'
     : kind === 'store'
       ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5"/><path d="M3 10l2-6h14l2 6"/><path d="M4 10v11h16V10"/></svg>'
       : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 12h12"/></svg>';
   const badge = label ? `<span class="ns-pin-tag ${kind}">${escapeHtml(label)}</span>` : '';
+  return `<div class="ns-pin ${kind}">${glyph}${badge}</div>`;
+}
+
+function makePin(L, kind, label = '') {
   return L.divIcon({
     className: 'ns-leaflet-icon',
-    html: `<div class="ns-pin ${kind}">${glyph}${badge}</div>`,
+    html: makePinHtml(kind, label),
     iconSize: [30, 30],
     iconAnchor: [15, 15],
     popupAnchor: [0, -16],
   });
+}
+
+function buildCircleGeoJson(lat, lng, radiusMeters, steps = 64) {
+  const coords = [];
+  const dLat = (radiusMeters / 6371000) * (180 / Math.PI);
+  const dLng = dLat / Math.max(0.15, Math.cos(lat * Math.PI / 180));
+  for (let i = 0; i <= steps; i++) {
+    const theta = (i / steps) * Math.PI * 2;
+    coords.push([lng + dLng * Math.cos(theta), lat + dLat * Math.sin(theta)]);
+  }
+  return {
+    type: 'Feature',
+    geometry: {type: 'Polygon', coordinates: [coords]},
+    properties: {},
+  };
+}
+
+function createMapLibreEngine(maplibregl, container, data, nodes, shopsByNode, options, reportStatus) {
+  container.innerHTML = '';
+  const mapEl = document.createElement('div');
+  mapEl.className = 'real-map-canvas';
+  container.appendChild(mapEl);
+
+  const startPos = resolveOrigin(options, nodes, data.defaultNode) || [...nodes.values()][0];
+  let satellite = false;
+  let trafficOn = false;
+  let darkMode = document.documentElement.dataset.theme === 'dark';
+  let dockOpen = Boolean(options.dockOpen);
+  let isFullscreen = false;
+  let lastOverlay = options;
+  let spotlightNodeId = null;
+  let styleReady = false;
+  let exitRecenterTimer = null;
+  let activeMarkers = [];
+  const markersByNode = new Map();
+
+  const isTouchDevice = Boolean(window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window);
+  const styleUrlFor = () => `/api/map-style?mode=${satellite ? 'satellite' : (darkMode ? 'dark' : 'light')}&traffic=${trafficOn ? 1 : 0}`;
+
+  const map = new maplibregl.Map({
+    container: mapEl,
+    style: styleUrlFor(),
+    center: [startPos.lng, startPos.lat],
+    zoom: 15,
+    minZoom: 2,
+    maxZoom: 19,
+    attributionControl: false,
+    dragRotate: false,
+    pitchWithRotate: false,
+    touchPitch: false,
+    cooperativeGestures: isTouchDevice,
+    locale: {
+      'CooperativeGesturesHandler.MobileHelpText': 'Use two fingers to move & zoom the map',
+      'CooperativeGesturesHandler.WindowsHelpText': 'Use Ctrl + scroll to zoom the map',
+      'CooperativeGesturesHandler.MacHelpText': 'Use ⌘ + scroll to zoom the map',
+    },
+  });
+
+  if (!isTouchDevice && options.hero) {
+    map.scrollZoom.disable();
+  }
+  // Ensure smooth responsive wheel zoom speed on desktop
+  map.scrollZoom.setWheelZoomRate(1 / 240);
+  map.scrollZoom.setZoomRate(1 / 80);
+
+  const activePopup = new maplibregl.Popup({
+    offset: 18,
+    closeButton: true,
+    closeOnClick: true,
+    maxWidth: '280px',
+  });
+
+  function fitPadding() {
+    const isDesktopDock = !options.hero && dockOpen && window.innerWidth > 860;
+    return {
+      top: 60,
+      bottom: 76,
+      left: isDesktopDock ? 448 : 48,
+      right: 52,
+    };
+  }
+
+  const emit = () => reportStatus({
+    provider: 'tomtom',
+    providerLabel: 'TomTom Orbis Vector',
+    satellite,
+    traffic: trafficOn,
+    hasTraffic: true,
+  });
+
+  function ensureOverlayLayers() {
+    const routeColor = darkMode && !satellite ? '#34d399' : '#0f6b56';
+    const casingColor = darkMode && !satellite ? '#0b1210' : '#ffffff';
+    const emptyFC = {type: 'FeatureCollection', features: []};
+
+    if (!map.getSource('ns-radius')) {
+      map.addSource('ns-radius', {type: 'geojson', data: emptyFC});
+      map.addLayer({
+        id: 'ns-radius-fill',
+        type: 'fill',
+        source: 'ns-radius',
+        paint: {'fill-color': ['coalesce', ['get', 'color'], routeColor], 'fill-opacity': 0.06},
+      });
+      map.addLayer({
+        id: 'ns-radius-line',
+        type: 'line',
+        source: 'ns-radius',
+        paint: {
+          'line-color': ['coalesce', ['get', 'color'], routeColor],
+          'line-width': 1.75,
+          'line-opacity': 0.65,
+          'line-dasharray': [4, 4],
+        },
+      });
+    }
+
+    if (!map.getSource('ns-connectors')) {
+      map.addSource('ns-connectors', {type: 'geojson', data: emptyFC});
+      map.addLayer({
+        id: 'ns-connectors-line',
+        type: 'line',
+        source: 'ns-connectors',
+        paint: {
+          'line-color': ['coalesce', ['get', 'color'], colors.origin],
+          'line-width': 3,
+          'line-opacity': 0.82,
+          'line-dasharray': [2, 3],
+        },
+      });
+    }
+
+    if (!map.getSource('ns-route')) {
+      map.addSource('ns-route', {type: 'geojson', data: emptyFC});
+      map.addLayer({
+        id: 'ns-route-casing',
+        type: 'line',
+        source: 'ns-route',
+        layout: {'line-join': 'round', 'line-cap': 'round'},
+        paint: {'line-color': casingColor, 'line-width': 9.5, 'line-opacity': 0.92},
+      });
+      map.addLayer({
+        id: 'ns-route-stroke',
+        type: 'line',
+        source: 'ns-route',
+        layout: {'line-join': 'round', 'line-cap': 'round'},
+        paint: {'line-color': routeColor, 'line-width': 5.5, 'line-opacity': 0.98},
+      });
+    }
+
+    if (!map.getSource('ns-shops')) {
+      map.addSource('ns-shops', {type: 'geojson', data: emptyFC});
+      map.addLayer({
+        id: 'ns-shops-dots',
+        type: 'circle',
+        source: 'ns-shops',
+        paint: {
+          'circle-radius': 5.5,
+          'circle-color': darkMode ? '#34d399' : '#0f6b56',
+          'circle-opacity': 0.88,
+          'circle-stroke-width': 2,
+          'circle-stroke-color': darkMode ? '#0b1210' : '#ffffff',
+        },
+      });
+      map.addLayer({
+        id: 'ns-shops-spotlight',
+        type: 'circle',
+        source: 'ns-shops',
+        filter: ['==', ['get', 'nodeId'], spotlightNodeId ?? -1],
+        paint: {
+          'circle-radius': 9.5,
+          'circle-color': darkMode ? '#34d399' : '#0f6b56',
+          'circle-opacity': 1,
+          'circle-stroke-width': 3,
+          'circle-stroke-color': '#ffffff',
+        },
+      });
+    }
+  }
+
+  function clearHtmlMarkers() {
+    for (const m of activeMarkers) m.remove();
+    activeMarkers = [];
+    markersByNode.clear();
+  }
+
+  function addPinMarker(lng, lat, kind, label, popupHtml, zIndex, nodeId = null) {
+    const wrap = document.createElement('div');
+    wrap.className = 'ns-ml-marker';
+    wrap.style.zIndex = String(zIndex);
+    wrap.innerHTML = makePinHtml(kind, label);
+    wrap.addEventListener('click', event => {
+      event.stopPropagation();
+      activePopup.setLngLat([lng, lat]).setHTML(popupHtml).addTo(map);
+    });
+    const marker = new maplibregl.Marker({element: wrap, anchor: 'center'})
+      .setLngLat([lng, lat])
+      .addTo(map);
+    activeMarkers.push(marker);
+    if (nodeId !== null) markersByNode.set(nodeId, wrap);
+    return marker;
+  }
+
+  function paintOverlay(overlay, animateCamera = true) {
+    lastOverlay = overlay;
+    if (!styleReady) return;
+    ensureOverlayLayers();
+    clearHtmlMarkers();
+
+    const graphStart = nodes.get(overlay.start ?? data.defaultNode);
+    const origin = resolveOrigin(overlay, nodes, data.defaultNode);
+    const highlightNodes = new Set();
+    const fitCoords = [];
+    const routeColor = darkMode && !satellite ? '#34d399' : '#0f6b56';
+
+    const radiusFeatures = [];
+    let radiusGeo = null;
+    if (!overlay.hero && origin && Number.isFinite(origin.lat) && Number.isFinite(overlay.radius) && overlay.radius > 0) {
+      radiusGeo = buildCircleGeoJson(origin.lat, origin.lng, overlay.radius);
+      radiusGeo.properties.color = origin.outsideCoverage ? '#c95434' : routeColor;
+      radiusFeatures.push(radiusGeo);
+    }
+    map.getSource('ns-radius')?.setData({type: 'FeatureCollection', features: radiusFeatures});
+
+    const routeFeatures = [];
+    const connectorFeatures = [];
+
+    if (overlay.match) {
+      const destNode = nodes.get(overlay.match.shop.node);
+      const roadCoords = overlay.roadRoute?.coords;
+      if (Array.isArray(roadCoords) && roadCoords.length >= 2) {
+        const line = roadCoords.map(([lat, lng]) => [lng, lat]);
+        if (origin && Number.isFinite(origin.lat)) {
+          const startGap = haversineMeters(origin.lat, origin.lng, roadCoords[0][0], roadCoords[0][1]);
+          if (startGap <= 20) line.unshift([origin.lng, origin.lat]);
+          else connectorFeatures.push({
+            type: 'Feature',
+            geometry: {type: 'LineString', coordinates: [[origin.lng, origin.lat], line[0]]},
+            properties: {color: colors.origin},
+          });
+        }
+        if (destNode && Number.isFinite(destNode.lat)) {
+          const endPt = roadCoords[roadCoords.length - 1];
+          const endGap = haversineMeters(destNode.lat, destNode.lng, endPt[0], endPt[1]);
+          if (endGap <= 20) line.push([destNode.lng, destNode.lat]);
+          else connectorFeatures.push({
+            type: 'Feature',
+            geometry: {type: 'LineString', coordinates: [line[line.length - 1], [destNode.lng, destNode.lat]]},
+            properties: {color: routeColor},
+          });
+        }
+        for (const pt of line) fitCoords.push(pt);
+        routeFeatures.push({type: 'Feature', geometry: {type: 'LineString', coordinates: line}, properties: {}});
+      } else {
+        const pathCoords = (overlay.match.path || [])
+          .map(id => nodes.get(id))
+          .filter(n => n && Number.isFinite(n.lat))
+          .map(n => [n.lng, n.lat]);
+        if (pathCoords.length >= 2) {
+          for (const pt of pathCoords) fitCoords.push(pt);
+          routeFeatures.push({type: 'Feature', geometry: {type: 'LineString', coordinates: pathCoords}, properties: {}});
+        } else if (origin && destNode && Number.isFinite(origin.lat) && Number.isFinite(destNode.lat)) {
+          const fallback = [[origin.lng, origin.lat], [destNode.lng, destNode.lat]];
+          for (const pt of fallback) fitCoords.push(pt);
+          routeFeatures.push({type: 'Feature', geometry: {type: 'LineString', coordinates: fallback}, properties: {}});
+        }
+        if (origin?.isCustom && graphStart && Number.isFinite(graphStart.lat)) {
+          connectorFeatures.push({
+            type: 'Feature',
+            geometry: {type: 'LineString', coordinates: [[origin.lng, origin.lat], [graphStart.lng, graphStart.lat]]},
+            properties: {color: colors.origin},
+          });
+        }
+      }
+    }
+    map.getSource('ns-route')?.setData({type: 'FeatureCollection', features: routeFeatures});
+    map.getSource('ns-connectors')?.setData({type: 'FeatureCollection', features: connectorFeatures});
+
+    if (origin && Number.isFinite(origin.lat)) {
+      fitCoords.push([origin.lng, origin.lat]);
+      const tag = overlay.hero ? 'Start' : (origin.isCustom ? 'You are here' : '');
+      addPinMarker(
+        origin.lng,
+        origin.lat,
+        'origin',
+        tag,
+        `<div class="map-popup"><strong class="mp-title">${escapeHtml(origin.name)}</strong><p class="mp-sub">${escapeHtml(origin.area || 'Starting point')}</p></div>`,
+        500,
+      );
+    }
+
+    if (overlay.nearest && overlay.nearest.listing.quantity <= 0 &&
+        (origin?.isCustom || overlay.nearest.shop.node !== overlay.start)) {
+      const nNode = nodes.get(overlay.nearest.shop.node);
+      if (nNode && Number.isFinite(nNode.lat)) {
+        highlightNodes.add(nNode.id);
+        fitCoords.push([nNode.lng, nNode.lat]);
+        const label = overlay.hero ? (overlay.nearest.listing.quantity === null ? 'Unconfirmed' : 'Out of stock') : '';
+        addPinMarker(nNode.lng, nNode.lat, 'out', label, shopPopupHtml(overlay.nearest.shop, nNode, origin, overlay.nearest), 600, nNode.id);
+      }
+    }
+
+    if (overlay.match) {
+      const destNode = nodes.get(overlay.match.shop.node);
+      const available = overlay.match.listing.quantity > 0;
+      if (destNode && Number.isFinite(destNode.lat)) {
+        highlightNodes.add(destNode.id);
+        fitCoords.push([destNode.lng, destNode.lat]);
+        if (origin?.isCustom || destNode.id !== overlay.start) {
+          addPinMarker(
+            destNode.lng,
+            destNode.lat,
+            available ? 'store' : 'out',
+            overlay.hero && available ? 'In stock' : '',
+            shopPopupHtml(overlay.match.shop, destNode, origin, overlay.match),
+            700,
+            destNode.id,
+          );
+        }
+      }
+    }
+
+    const shopFeatures = [];
+    for (const [nodeId, list] of shopsByNode) {
+      if (highlightNodes.has(nodeId)) continue;
+      const node = nodes.get(nodeId);
+      if (!node || !Number.isFinite(node.lat)) continue;
+      const shop = list[0];
+      shopFeatures.push({
+        type: 'Feature',
+        geometry: {type: 'Point', coordinates: [node.lng, node.lat]},
+        properties: {nodeId, shopName: shop.name},
+      });
+    }
+    map.getSource('ns-shops')?.setData({type: 'FeatureCollection', features: shopFeatures});
+
+    if (!animateCamera) return;
+    const pad = fitPadding();
+    if (fitCoords.length > 1) {
+      const bounds = new maplibregl.LngLatBounds();
+      for (const pt of fitCoords) bounds.extend(pt);
+      map.fitBounds(bounds, {padding: pad, maxZoom: 16, duration: 520});
+    } else if (radiusGeo) {
+      const bounds = new maplibregl.LngLatBounds();
+      for (const pt of radiusGeo.geometry.coordinates[0]) bounds.extend(pt);
+      map.fitBounds(bounds, {padding: pad, maxZoom: 16, duration: 520});
+    } else if (fitCoords.length === 1) {
+      map.flyTo({center: fitCoords[0], zoom: 15, duration: 520});
+    }
+  }
+
+  map.on('style.load', () => {
+    styleReady = true;
+    ensureOverlayLayers();
+    paintOverlay(lastOverlay, false);
+  });
+
+  map.on('load', () => {
+    styleReady = true;
+    paintOverlay(lastOverlay, true);
+  });
+
+  map.on('mouseenter', 'ns-shops-dots', () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', 'ns-shops-dots', () => { map.getCanvas().style.cursor = ''; });
+
+  map.on('click', event => {
+    const hit = map.getLayer('ns-shops-dots')
+      ? map.queryRenderedFeatures(event.point, {layers: ['ns-shops-dots']})
+      : [];
+    if (hit.length) {
+      const nodeId = Number(hit[0].properties?.nodeId);
+      const node = nodes.get(nodeId);
+      const shop = shopsByNode.get(nodeId)?.[0];
+      if (node && shop) {
+        const origin = resolveOrigin(lastOverlay, nodes, data.defaultNode);
+        activePopup.setLngLat([node.lng, node.lat]).setHTML(shopPopupHtml(shop, node, origin)).addTo(map);
+        return;
+      }
+    }
+    if (typeof options.onMapPick === 'function') {
+      options.onMapPick({lat: event.lngLat.lat, lng: event.lngLat.lng});
+    }
+  });
+
+  function highlightShop(nodeId) {
+    if (spotlightNodeId !== null && markersByNode.has(spotlightNodeId)) {
+      markersByNode.get(spotlightNodeId).querySelector('.ns-pin')?.classList.remove('is-spotlight');
+    }
+    spotlightNodeId = nodeId ?? null;
+    if (spotlightNodeId !== null && markersByNode.has(spotlightNodeId)) {
+      markersByNode.get(spotlightNodeId).querySelector('.ns-pin')?.classList.add('is-spotlight');
+    }
+    if (styleReady && map.getLayer('ns-shops-spotlight')) {
+      map.setFilter('ns-shops-spotlight', ['==', ['get', 'nodeId'], spotlightNodeId ?? -1]);
+    }
+  }
+
+  function applyStyleChange() {
+    styleReady = false;
+    map.setStyle(styleUrlFor());
+    emit();
+  }
+
+  let lastW = 0, lastH = 0;
+  const resizeObserver = new ResizeObserver(entries => {
+    const rect = entries[0]?.contentRect;
+    const w = Math.round(rect?.width || 0);
+    const h = Math.round(rect?.height || 0);
+    if (w && h && (w !== lastW || h !== lastH)) {
+      lastW = w;
+      lastH = h;
+      map.resize();
+    }
+  });
+  resizeObserver.observe(container);
+  emit();
+
+  return {
+    update(next) { paintOverlay(next, true); },
+    zoom(delta) {
+      const target = Math.min(19, Math.max(2, map.getZoom() + (delta > 0 ? 1 : -1)));
+      map.zoomTo(target, {duration: 220});
+    },
+    setSatellite(enabled) {
+      if (satellite === Boolean(enabled)) return;
+      satellite = Boolean(enabled);
+      applyStyleChange();
+    },
+    setTraffic(enabled) {
+      if (trafficOn === Boolean(enabled)) return;
+      trafficOn = Boolean(enabled);
+      applyStyleChange();
+    },
+    setTheme(isDark) {
+      const next = Boolean(isDark);
+      if (darkMode === next) return;
+      darkMode = next;
+      if (!satellite) applyStyleChange();
+    },
+    setDockOpen(open) {
+      dockOpen = Boolean(open);
+    },
+    highlightShop,
+    fitAllLahore() {
+      const bounds = new maplibregl.LngLatBounds();
+      let any = false;
+      for (const node of nodes.values()) {
+        if (Number.isFinite(node.lat)) {
+          bounds.extend([node.lng, node.lat]);
+          any = true;
+        }
+      }
+      if (any) map.fitBounds(bounds, {padding: fitPadding(), duration: 650});
+    },
+    setFullscreen(enabled) {
+      isFullscreen = Boolean(enabled);
+      clearTimeout(exitRecenterTimer);
+      if (!isTouchDevice) {
+        if (isFullscreen) map.scrollZoom.enable();
+        else if (options.hero) map.scrollZoom.disable();
+      }
+      requestAnimationFrame(() => map.resize());
+      setTimeout(() => map.resize(), 90);
+      if (!isFullscreen && options.hero) {
+        exitRecenterTimer = setTimeout(() => {
+          map.resize();
+          const origin = resolveOrigin(lastOverlay, nodes, data.defaultNode);
+          if (origin && Number.isFinite(origin.lat)) {
+            map.flyTo({center: [origin.lng, origin.lat], zoom: 15, duration: 480});
+          }
+        }, 120);
+      }
+    },
+    disconnect() {
+      clearTimeout(exitRecenterTimer);
+      resizeObserver.disconnect();
+      activePopup.remove();
+      clearHtmlMarkers();
+      map.remove();
+    },
+  };
 }
 
 function createLeafletEngine(L, container, data, nodes, shopsByNode, options, reportStatus) {
@@ -1637,9 +2152,22 @@ export function createMap(container, data, initial = {}) {
       engine?.disconnect();
       engine = createLeafletEngine(L, container, data, nodes, shopsByNode, latestOverlay, reportStatus);
       if (satellite) engine.setSatellite(true);
+      if (traffic) engine.setTraffic?.(true);
     }).catch(() => {
       if (disconnected) return;
       reportStatus({provider: 'offline', providerLabel: 'Offline map', satellite: false});
+    });
+  }
+
+  function mountMapLibre() {
+    return loadMapLibre().then(maplibregl => {
+      if (disconnected) return;
+      engine?.disconnect();
+      engine = createMapLibreEngine(maplibregl, container, data, nodes, shopsByNode, latestOverlay, reportStatus);
+      if (satellite) engine.setSatellite(true);
+      if (traffic) engine.setTraffic?.(true);
+    }).catch(() => {
+      if (!disconnected) mountLeaflet();
     });
   }
 
@@ -1653,8 +2181,13 @@ export function createMap(container, data, initial = {}) {
         engine = createGoogleMapsEngine(google, container, data, nodes, shopsByNode, latestOverlay, reportStatus);
         if (satellite) engine.setSatellite(true);
       }).catch(() => {
-        if (!disconnected) mountLeaflet();
+        if (!disconnected) {
+          if (data?.tomtomMaps && hasWebGLSupport()) mountMapLibre();
+          else mountLeaflet();
+        }
       });
+    } else if (data?.tomtomMaps && hasWebGLSupport()) {
+      mountMapLibre();
     } else {
       mountLeaflet();
     }

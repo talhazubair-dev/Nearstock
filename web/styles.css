@@ -1194,11 +1194,28 @@ body.map-fullscreen-open .mobile-tabbar{display:none!important}
 .ns-pin-tag.store{color:var(--green)}
 .ns-pin-tag.out{color:var(--terracotta)}
 
-/* Leaflet Popup Glass Styling */
-.leaflet-popup-content-wrapper{
+/* Leaflet & MapLibre GL Popup Glass Styling */
+.leaflet-popup-content-wrapper,.maplibregl-popup-content{
   background:var(--glass-strong)!important;color:var(--ink)!important;
-  backdrop-filter:blur(18px);border:1px solid var(--glass-border);
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  border:1px solid var(--glass-border);
   border-radius:14px!important;box-shadow:var(--shadow-md)!important;
+}
+.maplibregl-popup-content{padding:12px 14px!important}
+.maplibregl-popup-close-button{
+  color:var(--muted)!important;font-size:17px!important;padding:4px 8px!important;
+  line-height:1!important;border-radius:8px;
+}
+.maplibregl-popup-close-button:hover{color:var(--ink)!important;background:var(--bg-subtle)!important}
+.maplibregl-popup-anchor-bottom .maplibregl-popup-tip{border-top-color:var(--glass-strong)!important}
+.maplibregl-popup-anchor-top .maplibregl-popup-tip{border-bottom-color:var(--glass-strong)!important}
+.maplibregl-popup-anchor-left .maplibregl-popup-tip{border-right-color:var(--glass-strong)!important}
+.maplibregl-popup-anchor-right .maplibregl-popup-tip{border-left-color:var(--glass-strong)!important}
+.ns-ml-marker{cursor:pointer}
+.maplibregl-cooperative-gesture-screen{
+  background:rgba(8,22,16,0.34)!important;backdrop-filter:blur(4px);
+  font-family:'DM Sans',sans-serif!important;font-weight:700!important;font-size:15px!important;
+  transition:opacity 0.14s ease!important;
 }
 .leaflet-popup-tip{background:var(--glass-strong)!important}
 .map-popup{font-family:'DM Sans',sans-serif;min-width:175px}

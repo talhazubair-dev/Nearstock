@@ -515,6 +515,44 @@ export function isTomTomEnabled() {
   return Boolean(getTomTomServerKey());
 }
 
+const styleCache = new Map();
+const STYLE_CACHE_TTL_MS = 60 * 60 * 1000;
+
+export async function fetchMapStyle(mode = 'light', traffic = false) {
+  const key = getTomTomServerKey();
+  if (!key) return null;
+  const cleanMode = mode === 'dark' || mode === 'satellite' ? mode : 'light';
+  const mapParam = cleanMode === 'dark'
+    ? 'basic_street-dark'
+    : cleanMode === 'satellite'
+      ? 'basic_street-satellite'
+      : 'basic_street-light';
+  const trafficParam = traffic
+    ? `&trafficFlow=${cleanMode === 'light' ? 'flow_relative-light' : 'flow_relative-dark'}`
+    : '';
+  const cacheKey = `${cleanMode}:${traffic ? 1 : 0}`;
+  const hit = styleCache.get(cacheKey);
+  if (hit && Date.now() < hit.expiresAt) return hit.value;
+
+  const url = `https://api.tomtom.com/maps/orbis/assets/styles/*/style.json?apiVersion=1&map=${mapParam}${trafficParam}&key=${encodeURIComponent(key)}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) return null;
+    const styleJson = await res.json();
+    // Request crisp English labels across Lahore on the vector tile source
+    const vt = styleJson?.sources?.vectorTiles;
+    if (vt && Array.isArray(vt.tiles)) {
+      vt.tiles = vt.tiles.map(t => (t.includes('language=') ? t : `${t}${t.includes('?') ? '&' : '?'}language=en-GB`));
+    }
+    styleCache.set(cacheKey, { value: styleJson, expiresAt: Date.now() + STYLE_CACHE_TTL_MS });
+    return styleJson;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function fetchMapTile(style, z, x, y) {
   const key = getTomTomServerKey();
   if (!key) return null;

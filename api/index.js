@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {handleChatRequest} from './chat-engine.js';
-import {computeRoute, computeDistanceMatrix, isGoogleRoutesEnabled, isTomTomEnabled, fetchMapTile} from './routing.js';
+import {computeRoute, computeDistanceMatrix, isGoogleRoutesEnabled, isTomTomEnabled, fetchMapTile, fetchMapStyle} from './routing.js';
 
 const EARTH_RADIUS = 6371000.0;
 const MAX_ID = 1000000;
@@ -1068,6 +1068,20 @@ export async function GET(request) {
         headers: {
           'Content-Type': 'text/plain; charset=utf-8',
           'Cache-Control': 'public, max-age=3600',
+        },
+      });
+    }
+
+    if (route === 'map-style') {
+      const mode = url.searchParams.get('mode') || 'light';
+      const traffic = url.searchParams.get('traffic') === '1' || url.searchParams.get('traffic') === 'true';
+      const styleJson = await fetchMapStyle(mode, traffic);
+      if (!styleJson) return jsonResponse({error: 'Vector map style unavailable.'}, 404);
+      return new Response(JSON.stringify(styleJson), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400',
         },
       });
     }
