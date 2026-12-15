@@ -827,9 +827,11 @@ function renderHome(version) {
       const area = buyer.customOrigin
         ? `${buyer.customOrigin.area || 'Your location'} · Your location`
         : (locationNode(buyer.start)?.area || 'Neighborhood');
-      note.textContent = (status.provider === 'google' || status.provider === 'osm')
+      note.textContent = status.provider === 'google'
         ? `${area} · Google Maps`
-        : area;
+        : status.provider === 'tomtom'
+          ? `${area} · Live HD Map`
+          : area;
     },
   });
   bindFullscreen(document.querySelector('#hero-map-shell'), document.querySelector('#hero-fullscreen'), activeMap);
@@ -1228,6 +1230,7 @@ function renderBuyer(version) {
       <div id="buyer-map" class="map-viewport" role="region" aria-label="Interactive Lahore road map"></div>
       <div class="map-toolbar">
         <button type="button" class="map-chip" id="map-my-location" title="Pin my current GPS location">${icon('LocateFixed')} <span>My location</span></button>
+        <button type="button" class="map-chip" id="toggle-traffic" aria-pressed="false" hidden>${icon('Route')} <span>Traffic</span></button>
         <button type="button" class="map-chip" id="toggle-satellite" aria-pressed="false">${icon('Map')} <span>Satellite</span></button>
         <button type="button" class="map-chip" id="map-all-lahore" title="View all 34 Lahore areas">${icon('Globe')} <span>Full Lahore</span></button>
         <button type="button" class="map-chip" id="buyer-fullscreen" aria-pressed="false">${icon('Maximize2')} <span>Full screen</span></button>
@@ -1313,6 +1316,7 @@ function renderBuyer(version) {
   const start = document.querySelector('#start');
   const radius = document.querySelector('#radius');
   const satBtn = document.querySelector('#toggle-satellite');
+  const trafficBtn = document.querySelector('#toggle-traffic');
   const allLahoreBtn = document.querySelector('#map-all-lahore');
   const gmapsBtn = document.querySelector('#gmaps-config');
   const gmapsLabel = document.querySelector('#gmaps-btn-label');
@@ -1403,11 +1407,16 @@ function renderBuyer(version) {
       setCustomStart(lat, lng, 'Pinned location');
     },
     onStatusChange(status) {
-      const isReal = status.provider === 'osm' || status.provider === 'google';
+      const isReal = status.provider === 'osm' || status.provider === 'google' || status.provider === 'tomtom';
       if (satBtn) {
         satBtn.hidden = !isReal;
         satBtn.classList.toggle('active', Boolean(status.satellite));
         satBtn.setAttribute('aria-pressed', String(Boolean(status.satellite)));
+      }
+      if (trafficBtn) {
+        trafficBtn.hidden = !status.hasTraffic;
+        trafficBtn.classList.toggle('active', Boolean(status.traffic));
+        trafficBtn.setAttribute('aria-pressed', String(Boolean(status.traffic)));
       }
       if (allLahoreBtn) allLahoreBtn.hidden = !isReal;
       if (gmapsBtn) {
@@ -1422,6 +1431,7 @@ function renderBuyer(version) {
   app.querySelectorAll('[data-zoom]').forEach(button =>
     button.addEventListener('click', () => activeMap.zoom(Number(button.dataset.zoom))));
   satBtn?.addEventListener('click', () => activeMap.toggleSatellite());
+  trafficBtn?.addEventListener('click', () => activeMap.toggleTraffic());
   allLahoreBtn?.addEventListener('click', () => activeMap.fitAllLahore());
   locateBtns.forEach(btn => btn.addEventListener('click', detectMyLocation));
   gmapsBtn?.addEventListener('click', () => openGoogleMapsModal(() => {
@@ -3067,7 +3077,7 @@ function autoDetectCurrentLocation() {
         const startSelect = document.querySelector('#start');
         if (startSelect) startSelect.value = String(nearest.node.id);
         const heroNote = document.querySelector('#hero-map-note');
-        if (heroNote) heroNote.textContent = `${nearest.node.area} · Your location · Google Maps`;
+        if (heroNote) heroNote.textContent = `${nearest.node.area} · Your location · ${data?.tomtomMaps ? 'Live HD Map' : 'Live Map'}`;
         if (activeMap) {
           activeMap.update({start: buyer.start, customOrigin: buyer.customOrigin});
         }

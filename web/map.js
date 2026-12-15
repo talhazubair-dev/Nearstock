@@ -785,27 +785,66 @@ function createLeafletEngine(L, container, data, nodes, shopsByNode, options, re
 
   let tileErrors = 0;
   let usingBackupTiles = false;
-  const streetLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    keepBuffer: 4,
-    updateWhenIdle: false,
-    updateWhenZooming: false,
-  });
-  streetLayer.on('tileerror', () => {
+  const hasTomTomTiles = Boolean(data?.tomtomMaps);
+
+  const streetLightLayer = L.tileLayer(
+    hasTomTomTiles
+      ? '/api/tile/street-light/{z}/{x}/{y}.png'
+      : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    {
+      maxZoom: 19,
+      keepBuffer: 4,
+      updateWhenIdle: false,
+      updateWhenZooming: false,
+    },
+  );
+  const streetDarkLayer = hasTomTomTiles
+    ? L.tileLayer('/api/tile/street-dark/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        keepBuffer: 4,
+        updateWhenIdle: false,
+        updateWhenZooming: false,
+      })
+    : null;
+  const trafficLayer = hasTomTomTiles
+    ? L.tileLayer('/api/tile/traffic/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        opacity: 0.85,
+        zIndex: 25,
+        keepBuffer: 2,
+      })
+    : null;
+
+  const handleTileError = () => {
     tileErrors++;
-    if (tileErrors >= 4 && !usingBackupTiles) {
+    if (tileErrors >= 6 && !usingBackupTiles) {
       usingBackupTiles = true;
-      streetLayer.setUrl('https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png');
+      streetLightLayer.setUrl('https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+      if (streetDarkLayer) streetDarkLayer.setUrl('https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+      syncBaseLayer();
     }
-  });
+  };
+  streetLightLayer.on('tileerror', handleTileError);
+  streetDarkLayer?.on('tileerror', handleTileError);
+
   const satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
     maxZoom: 19,
     keepBuffer: 4,
     updateWhenIdle: false,
     updateWhenZooming: false,
   });
+  const satelliteRoadsLayer = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 19,
+    opacity: 0.85,
+    zIndex: 15,
+  });
+  const satelliteLabelsLayer = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 19,
+    zIndex: 18,
+  });
 
   let satellite = false;
+  let trafficOn = false;
   let darkMode = document.documentElement.dataset.theme === 'dark';
   let dockOpen = Boolean(options.dockOpen);
   let lastAnimatedKey = '';
@@ -813,13 +852,30 @@ function createLeafletEngine(L, container, data, nodes, shopsByNode, options, re
 
   function syncBaseLayer() {
     if (satellite) {
-      if (map.hasLayer(streetLayer)) map.removeLayer(streetLayer);
+      if (map.hasLayer(streetLightLayer)) map.removeLayer(streetLightLayer);
+      if (streetDarkLayer && map.hasLayer(streetDarkLayer)) map.removeLayer(streetDarkLayer);
       if (!map.hasLayer(satelliteLayer)) satelliteLayer.addTo(map);
+      if (!map.hasLayer(satelliteRoadsLayer)) satelliteRoadsLayer.addTo(map);
+      if (!map.hasLayer(satelliteLabelsLayer)) satelliteLabelsLayer.addTo(map);
       mapEl.classList.remove('ns-dark-tiles');
     } else {
       if (map.hasLayer(satelliteLayer)) map.removeLayer(satelliteLayer);
-      if (!map.hasLayer(streetLayer)) streetLayer.addTo(map);
-      mapEl.classList.toggle('ns-dark-tiles', darkMode);
+      if (map.hasLayer(satelliteRoadsLayer)) map.removeLayer(satelliteRoadsLayer);
+      if (map.hasLayer(satelliteLabelsLayer)) map.removeLayer(satelliteLabelsLayer);
+      const useNativeDark = Boolean(streetDarkLayer && darkMode && !usingBackupTiles);
+      if (useNativeDark) {
+        if (map.hasLayer(streetLightLayer)) map.removeLayer(streetLightLayer);
+        if (!map.hasLayer(streetDarkLayer)) streetDarkLayer.addTo(map);
+        mapEl.classList.remove('ns-dark-tiles');
+      } else {
+        if (streetDarkLayer && map.hasLayer(streetDarkLayer)) map.removeLayer(streetDarkLayer);
+        if (!map.hasLayer(streetLightLayer)) streetLightLayer.addTo(map);
+        mapEl.classList.toggle('ns-dark-tiles', darkMode);
+      }
+    }
+    if (trafficLayer) {
+      if (trafficOn && !map.hasLayer(trafficLayer)) trafficLayer.addTo(map);
+      else if (!trafficOn && map.hasLayer(trafficLayer)) map.removeLayer(trafficLayer);
     }
   }
   syncBaseLayer();
@@ -861,9 +917,11 @@ function createLeafletEngine(L, container, data, nodes, shopsByNode, options, re
   const focusLayer = L.layerGroup().addTo(map);
 
   const emit = () => reportStatus({
-    provider: 'osm',
-    providerLabel: 'Live Map',
+    provider: hasTomTomTiles && !usingBackupTiles ? 'tomtom' : 'osm',
+    providerLabel: hasTomTomTiles && !usingBackupTiles ? 'TomTom Orbis Maps' : 'Live Map',
     satellite,
+    traffic: trafficOn,
+    hasTraffic: Boolean(trafficLayer),
   });
 
   let lastOverlay = options;
@@ -1100,6 +1158,11 @@ function createLeafletEngine(L, container, data, nodes, shopsByNode, options, re
     },
     setSatellite(enabled) {
       satellite = enabled;
+      syncBaseLayer();
+      emit();
+    },
+    setTraffic(enabled) {
+      trafficOn = Boolean(enabled);
       syncBaseLayer();
       emit();
     },
@@ -1552,6 +1615,7 @@ export function createMap(container, data, initial = {}) {
 
   let latestOverlay = {...initial};
   let satellite = false;
+  let traffic = false;
   let disconnected = false;
 
   const reportStatus = status => {
@@ -1610,6 +1674,11 @@ export function createMap(container, data, initial = {}) {
       satellite = !satellite;
       engine?.setSatellite(satellite);
       return satellite;
+    },
+    toggleTraffic() {
+      traffic = !traffic;
+      engine?.setTraffic?.(traffic);
+      return traffic;
     },
     setTheme(isDark) {
       engine?.setTheme?.(isDark);

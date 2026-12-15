@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {handleChatRequest} from './chat-engine.js';
-import {computeRoute, computeDistanceMatrix, isGoogleRoutesEnabled} from './routing.js';
+import {computeRoute, computeDistanceMatrix, isGoogleRoutesEnabled, isTomTomEnabled, fetchMapTile} from './routing.js';
 
 const EARTH_RADIUS = 6371000.0;
 const MAX_ID = 1000000;
@@ -1072,6 +1072,25 @@ export async function GET(request) {
       });
     }
 
+    if (route.startsWith('tile/')) {
+      const parts = route.slice('tile/'.length).replace(/\.png$/i, '').split('/');
+      if (parts.length !== 4) {
+        return new Response('Invalid tile path', { status: 400 });
+      }
+      const [style, zStr, xStr, yStr] = parts;
+      const tile = await fetchMapTile(style, Number(zStr), Number(xStr), Number(yStr));
+      if (!tile) {
+        return new Response('Tile unavailable', { status: 404 });
+      }
+      return new Response(tile.body, {
+        status: 200,
+        headers: {
+          'Content-Type': tile.contentType,
+          'Cache-Control': tile.cacheControl,
+        },
+      });
+    }
+
     if (route === 'route') {
       const oLat = parseFloatParam(url.searchParams.get('oLat'), 'origin latitude', -90, 90);
       const oLng = parseFloatParam(url.searchParams.get('oLng'), 'origin longitude', -180, 180);
@@ -1125,6 +1144,7 @@ export async function GET(request) {
         mapStyle: market.area.mapStyle,
         persistent: Boolean(getRedisConfig()),
         googleRoutes: isGoogleRoutesEnabled(),
+        tomtomMaps: isTomTomEnabled(),
         nodes: [...market.nodes.values()],
         roads: market.roads,
         shops: market.shopRegistry.toArray().map(({owner, ...rest}) => rest),

@@ -510,3 +510,43 @@ export async function computeDistanceMatrix(origin, destinations) {
 export function isGoogleRoutesEnabled() {
   return Boolean(getGoogleServerKey());
 }
+
+export function isTomTomEnabled() {
+  return Boolean(getTomTomServerKey());
+}
+
+export async function fetchMapTile(style, z, x, y) {
+  const key = getTomTomServerKey();
+  if (!key) return null;
+  if (!Number.isInteger(z) || z < 0 || z > 20) return null;
+  const maxCoord = 1 << z;
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= maxCoord || y >= maxCoord) {
+    return null;
+  }
+
+  let upstreamUrl = '';
+  let cacheControl = 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400';
+  if (style === 'street-light' || style === 'street-dark') {
+    upstreamUrl = `https://api.tomtom.com/maps/orbis/map-display/tile/${z}/${x}/${y}.png?apiVersion=1&style=${style}&tileSize=512&language=en-GB&key=${encodeURIComponent(key)}`;
+  } else if (style === 'traffic') {
+    upstreamUrl = `https://api.tomtom.com/traffic/map/4/tile/flow/relative0/${z}/${x}/${y}.png?tileSize=512&key=${encodeURIComponent(key)}`;
+    cacheControl = 'public, max-age=60, s-maxage=60, stale-while-revalidate=120';
+  } else {
+    return null;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  try {
+    const res = await fetch(upstreamUrl, { signal: controller.signal });
+    if (!res.ok) return null;
+    const body = await res.arrayBuffer();
+    return {
+      body,
+      contentType: res.headers.get('content-type') || 'image/png',
+      cacheControl,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
