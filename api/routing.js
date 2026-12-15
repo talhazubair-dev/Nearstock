@@ -1,6 +1,7 @@
 // NearStock Server-Side Routing Engine
 // Tier 1: Google Maps Routes API v2 (TRAFFIC_AWARE) when GOOGLE_MAPS_API_KEY is configured
-// Tier 2: Calibrated Multi-Router (OSRM + Valhalla) with Lahore PKT traffic adjustment
+// Tier 2: TomTom Live Traffic Routing (card-free, 2,500 req/day) when TOMTOM_API_KEY is configured
+// Tier 3: Calibrated Multi-Router (OSRM + Valhalla) with Lahore PKT traffic adjustment
 
 const ROUTE_CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_ROUTE_CACHE = 400;
@@ -14,6 +15,14 @@ function getGoogleServerKey() {
     process.env.GOOGLE_MAPS_API_KEY
     || process.env.GMAPS_API_KEY
     || process.env.GOOGLE_ROUTES_API_KEY
+    || ''
+  ).trim();
+}
+
+function getTomTomServerKey() {
+  return String(
+    process.env.TOMTOM_API_KEY
+    || process.env.TOMTOM_ROUTING_KEY
     || ''
   ).trim();
 }
@@ -233,7 +242,63 @@ async function fetchGoogleMatrixV2(origin, destinations, apiKey) {
   return results.length ? results : null;
 }
 
-// ---------- Tier 2: Calibrated OSRM + Valhalla Multi-Router ----------
+// ---------- Tier 2: TomTom Live Traffic Routing (Card-Free, Real-Time Traffic) ----------
+
+async function fetchTomTomRoute(origin, destination, apiKey) {
+  const url = `https://api.tomtom.com/routing/1/calculateRoute/${origin.lat},${origin.lng}:${destination.lat},${destination.lng}/json?traffic=true&travelMode=car&routeType=fastest&instructionsType=text&language=en-US&key=${encodeURIComponent(apiKey)}`;
+  const payload = await fetchJsonWithTimeout(url, {}, 5500);
+  const route = payload?.routes?.[0];
+  if (!route || !Number.isFinite(route.summary?.lengthInMeters)) return null;
+  const distance = Math.round(route.summary.lengthInMeters);
+  const duration = Math.round(route.summary.travelTimeInSeconds || calibrateLahoreDriveSeconds(distance, 0));
+  const pts = route.legs?.[0]?.points || [];
+  const coords = pts.map(p => [p.latitude, p.longitude]);
+  const rawInst = route.guidance?.instructions || [];
+  const steps = [];
+  for (let i = 0; i < rawInst.length; i++) {
+    const inst = rawInst[i];
+    if (inst.maneuver === 'ARRIVE') continue;
+    const nextOffset = rawInst[i + 1]?.routeOffsetInMeters ?? distance;
+    const segMeters = Math.max(0, Math.round(nextOffset - (inst.routeOffsetInMeters || 0)));
+    if (segMeters <= 0) continue;
+    steps.push({
+      road: String(inst.street || '').trim(),
+      text: String(inst.message || 'Continue along road').replace(/\s+/g, ' ').trim(),
+      meters: segMeters,
+    });
+  }
+  return { distance, duration, coords, steps, source: 'tomtom' };
+}
+
+async function fetchTomTomMatrix(origin, destinations, apiKey) {
+  const payload = await fetchJsonWithTimeout(
+    `https://api.tomtom.com/routing/matrix/2?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        origins: [{ point: { latitude: origin.lat, longitude: origin.lng } }],
+        destinations: destinations.map(d => ({ point: { latitude: d.lat, longitude: d.lng } })),
+        options: { travelMode: 'car', routeType: 'fastest', traffic: 'live' },
+      }),
+    },
+    6000,
+  );
+  const rows = Array.isArray(payload?.data) ? payload.data : [];
+  if (!rows.length) return null;
+  const results = [];
+  for (const row of rows) {
+    const idx = Number(row?.destinationIndex);
+    const summary = row?.routeSummary;
+    if (!Number.isInteger(idx) || !destinations[idx] || !summary || !Number.isFinite(summary.lengthInMeters)) continue;
+    const distance = Math.round(summary.lengthInMeters);
+    const duration = Math.round(summary.travelTimeInSeconds || calibrateLahoreDriveSeconds(distance, 0));
+    results.push({ id: destinations[idx].id, distance, duration, source: 'tomtom' });
+  }
+  return results.length ? results : null;
+}
+
+// ---------- Tier 3: Calibrated OSRM + Valhalla Multi-Router ----------
 
 async function fetchOsrmRoute(origin, destination) {
   const url = `https://router.project-osrm.org/route/v1/driving/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?overview=full&geometries=geojson&steps=true`;
@@ -296,7 +361,21 @@ export async function computeRoute(origin, destination) {
         return gRoute;
       }
     } catch {
-      // Fall through cleanly to calibrated road engine
+      // Fall through cleanly
+    }
+  }
+
+  const ttKey = getTomTomServerKey();
+  if (ttKey) {
+    try {
+      const ttRoute = await fetchTomTomRoute(origin, destination, ttKey);
+      if (ttRoute) {
+        cacheSet(routeCache, key, ttRoute, MAX_ROUTE_CACHE);
+        cacheSet(pairCache, key, { distance: ttRoute.distance, duration: ttRoute.duration, source: 'tomtom' }, MAX_PAIR_CACHE);
+        return ttRoute;
+      }
+    } catch {
+      // Fall through cleanly
     }
   }
 
@@ -369,6 +448,30 @@ export async function computeDistanceMatrix(origin, destinations) {
           entries.push(item);
         }
         return { entries, source: 'google' };
+      }
+    } catch {
+      // Fall through cleanly to OSRM table
+    }
+  }
+
+  const ttKey = getTomTomServerKey();
+  if (ttKey) {
+    try {
+      const ttEntries = await fetchTomTomMatrix(origin, missing, ttKey);
+      if (ttEntries && ttEntries.length) {
+        for (const item of ttEntries) {
+          const d = missing.find(x => x.id === item.id);
+          if (d) {
+            cacheSet(
+              pairCache,
+              `${coordKey(origin.lat, origin.lng)}->${coordKey(d.lat, d.lng)}`,
+              { distance: item.distance, duration: item.duration, source: 'tomtom' },
+              MAX_PAIR_CACHE,
+            );
+          }
+          entries.push(item);
+        }
+        return { entries, source: 'tomtom' };
       }
     } catch {
       // Fall through cleanly to OSRM table

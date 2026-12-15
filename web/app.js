@@ -854,12 +854,14 @@ function renderDirectionsPanel(match, startId) {
   const gmapsUrl = googleMapsDirectionsUrl(origin, locationNode(match.shop.node), match.shop.name);
   const shownDistance = matchDistance(match);
   const routeSrc = match.roadRoute?.source || match.roadSource || '';
-  const isGoogle = routeSrc === 'google';
-  const durationLabel = formatDuration(match.roadDuration ?? match.roadRoute?.duration, isGoogle);
+  const isLiveTraffic = routeSrc === 'google' || routeSrc === 'tomtom';
+  const durationLabel = formatDuration(match.roadDuration ?? match.roadRoute?.duration, isLiveTraffic);
   const roadSteps = match.roadRoute?.steps;
-  const routeSource = isGoogle
+  const routeSource = routeSrc === 'google'
     ? 'Google Maps live traffic'
-    : (roadSteps?.length ? 'Live road route' : 'Road estimate');
+    : routeSrc === 'tomtom'
+      ? 'Live traffic route'
+      : (roadSteps?.length ? 'Live road route' : 'Road estimate');
 
   const originPrefix = buyer.customOrigin
     ? `<p class="route-origin-note">From ${safe(buyer.customOrigin.label)}${buyer.customOrigin.area ? ` (near ${safe(buyer.customOrigin.area)})` : ''}</p>`
@@ -884,8 +886,9 @@ function renderDirectionsPanel(match, startId) {
 function resultCard(match, label, chosen, startId, index, loadingRoad = false) {
   const {shop, listing} = match;
   const distance = matchDistance(match);
-  const isGoogle = (match.roadRoute?.source || match.roadSource) === 'google';
-  const eta = formatDuration(match.roadDuration ?? match.roadRoute?.duration, isGoogle);
+  const src = match.roadRoute?.source || match.roadSource || '';
+  const isLiveTraffic = src === 'google' || src === 'tomtom';
+  const eta = formatDuration(match.roadDuration ?? match.roadRoute?.duration, isLiveTraffic);
   const tel = shop.phone.replace(/[^\d+]/g, '');
   const hasPhone = /[1-9]/.test(tel);
   const gmapsUrl = googleMapsDirectionsUrl(currentOriginFor(startId), locationNode(shop.node), shop.name);
@@ -968,8 +971,9 @@ function renderHud(match, start) {
   if (!hud) return;
   if (!match) { hud.hidden = true; return; }
   const startText = buyer.customOrigin ? buyer.customOrigin.label : locationName(start);
-  const isGoogle = (match.roadRoute?.source || match.roadSource) === 'google';
-  const eta = formatDuration(match.roadDuration ?? match.roadRoute?.duration, isGoogle);
+  const src = match.roadRoute?.source || match.roadSource || '';
+  const isLiveTraffic = src === 'google' || src === 'tomtom';
+  const eta = formatDuration(match.roadDuration ?? match.roadRoute?.duration, isLiveTraffic);
   hud.innerHTML = `<span class="hud-dot"></span>
     <span>${safe(startText)}</span><span class="hud-sep">→</span><strong>${safe(match.shop.name)}</strong>
     <span class="hud-sep">·</span><span class="hud-dist">${meters(matchDistance(match))}</span>
