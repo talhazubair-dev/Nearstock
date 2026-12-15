@@ -518,6 +518,17 @@ export function isTomTomEnabled() {
 const styleCache = new Map();
 const STYLE_CACHE_TTL_MS = 60 * 60 * 1000;
 
+function preferEnglishExpression(expr) {
+  if (expr === '{name}') {
+    return ['coalesce', ['get', 'name_en'], ['get', 'name']];
+  }
+  if (!Array.isArray(expr)) return expr;
+  if (expr.length === 2 && expr[0] === 'get' && expr[1] === 'name') {
+    return ['coalesce', ['get', 'name_en'], ['get', 'name']];
+  }
+  return expr.map(item => preferEnglishExpression(item));
+}
+
 export async function fetchMapStyle(mode = 'light', traffic = false) {
   const key = getTomTomServerKey();
   if (!key) return null;
@@ -546,6 +557,17 @@ export async function fetchMapStyle(mode = 'light', traffic = false) {
     if (vt && Array.isArray(vt.tiles)) {
       vt.tiles = vt.tiles.map(t => (t.includes('language=') ? t : `${t}${t.includes('?') ? '&' : '?'}language=en-GB`));
       vt.maxzoom = 16;
+    }
+    // Rewrite every symbol layer to prefer English (name_en) over local script (name), matching Google Maps
+    if (Array.isArray(styleJson?.layers)) {
+      for (const layer of styleJson.layers) {
+        if (layer?.type === 'symbol' && layer.layout && layer.layout['text-field'] !== undefined) {
+          layer.layout['text-field'] = preferEnglishExpression(layer.layout['text-field']);
+        }
+        if (layer?.id === 'POI - Micro' && typeof layer.minzoom === 'number' && layer.minzoom > 14) {
+          layer.minzoom = 14;
+        }
+      }
     }
     styleCache.set(cacheKey, { value: styleJson, expiresAt: Date.now() + STYLE_CACHE_TTL_MS });
     return styleJson;

@@ -374,8 +374,28 @@ function hasWebGLSupport() {
   }
 }
 
+let rtlPluginRegistered = false;
+function ensureMapLibreRtl(maplibregl) {
+  if (rtlPluginRegistered || typeof maplibregl?.setRTLTextPlugin !== 'function') return;
+  rtlPluginRegistered = true;
+  try {
+    const status = typeof maplibregl.getRTLTextPluginStatus === 'function'
+      ? maplibregl.getRTLTextPluginStatus()
+      : 'unavailable';
+    if (status === 'unavailable') {
+      maplibregl.setRTLTextPlugin(
+        'https://cdn.jsdelivr.net/npm/@mapbox/mapbox-gl-rtl-text@0.2.3/mapbox-gl-rtl-text.min.js',
+        true,
+      );
+    }
+  } catch {}
+}
+
 function loadMapLibre() {
-  if (window.maplibregl) return Promise.resolve(window.maplibregl);
+  if (window.maplibregl) {
+    ensureMapLibreRtl(window.maplibregl);
+    return Promise.resolve(window.maplibregl);
+  }
   if (mapLibrePromise) return mapLibrePromise;
   const cdns = [
     ['https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css', 'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js'],
@@ -386,7 +406,10 @@ function loadMapLibre() {
       try {
         await injectStylesheet(css);
         await injectScript(js, 5500);
-        if (window.maplibregl) return window.maplibregl;
+        if (window.maplibregl) {
+          ensureMapLibreRtl(window.maplibregl);
+          return window.maplibregl;
+        }
       } catch {}
     }
     mapLibrePromise = null;
@@ -691,6 +714,46 @@ function buildCircleGeoJson(lat, lng, radiusMeters, steps = 64) {
   };
 }
 
+const LAHORE_LANDMARKS = [
+  {name: 'NASTP (NIIT Lahore)', full: 'National Aerospace Science & Technology Park · NIIT', area: '69 Abid Majeed Rd, Lahore Cantt', lat: 31.521246, lng: 74.387905, kind: 'edu'},
+  {name: 'LUMS', full: 'Lahore University of Management Sciences', area: 'Sector U, DHA Phase 3', lat: 31.4706, lng: 74.4094, kind: 'edu'},
+  {name: 'FAST-NUCES Lahore', full: 'National University of Computer & Emerging Sciences', area: '852-B Milaad St, Faisal Town', lat: 31.4815, lng: 74.3030, kind: 'edu'},
+  {name: 'UMT Lahore', full: 'University of Management & Technology', area: 'C-II, Johar Town', lat: 31.4510, lng: 74.2925, kind: 'edu'},
+  {name: 'UCP Lahore', full: 'University of Central Punjab', area: '1 Khayaban-e-Jinnah, Johar Town', lat: 31.4469, lng: 74.2682, kind: 'edu'},
+  {name: 'Punjab University', full: 'University of the Punjab (Quaid-e-Azam Campus)', area: 'Canal Bank Rd, New Campus', lat: 31.4988, lng: 74.2997, kind: 'edu'},
+  {name: 'UET Lahore', full: 'University of Engineering & Technology', area: 'G.T. Road, Baghbanpura', lat: 31.5799, lng: 74.3563, kind: 'edu'},
+  {name: 'COMSATS Lahore', full: 'COMSATS University Islamabad, Lahore Campus', area: '1.5 km Defence Rd, Off Raiwind Rd', lat: 31.4027, lng: 74.2126, kind: 'edu'},
+  {name: 'FCCU Lahore', full: 'Forman Christian College University', area: 'Zahoor Elahi Rd, Gulberg III', lat: 31.5236, lng: 74.3318, kind: 'edu'},
+  {name: 'GCU Lahore', full: 'Government College University', area: 'Katchery Rd, Lower Mall', lat: 31.5732, lng: 74.3079, kind: 'edu'},
+  {name: 'Arfa Tower · ITU', full: 'Arfa Software Technology Park & ITU', area: 'Ferozepur Rd, Model Town', lat: 31.4758, lng: 74.3426, kind: 'edu'},
+  {name: 'Lahore Garrison Univ.', full: 'Lahore Garrison University', area: 'Sector C, DHA Phase 6', lat: 31.4586, lng: 74.4426, kind: 'edu'},
+  {name: 'Kinnaird College', full: 'Kinnaird College for Women', area: '93 Jail Rd, GOR-I', lat: 31.5472, lng: 74.3374, kind: 'edu'},
+  {name: 'Shaukat Khanum Hospital', full: 'Shaukat Khanum Memorial Cancer Hospital', area: '7A Block R3, Johar Town', lat: 31.4626, lng: 74.2772, kind: 'med'},
+  {name: 'Doctors Hospital', full: 'Doctors Hospital & Medical Centre', area: '152-G/1 Canal Bank, Johar Town', lat: 31.4793, lng: 74.2799, kind: 'med'},
+  {name: 'CMH Lahore', full: 'Combined Military Hospital', area: 'Abdur Rehman Rd, Lahore Cantt', lat: 31.5318, lng: 74.3775, kind: 'med'},
+  {name: 'Emporium Mall', full: 'Nishat Emporium Mall', area: 'Abdul Haque Rd, Johar Town', lat: 31.4673, lng: 74.2660, kind: 'mall'},
+  {name: 'Packages Mall', full: 'Packages Mall Lahore', area: 'Walton Rd, Nishtar Town', lat: 31.4718, lng: 74.3550, kind: 'mall'},
+  {name: 'Fortress Square Mall', full: 'Fortress Square Shopping Mall', area: 'Fortress Stadium, Lahore Cantt', lat: 31.5334, lng: 74.3616, kind: 'mall'},
+  {name: 'Dolmen Mall DHA', full: 'Dolmen Mall Lahore', area: 'DHA Phase 6', lat: 31.4638, lng: 74.4077, kind: 'mall'},
+  {name: 'Allama Iqbal Intl Airport', full: 'Allama Iqbal International Airport (LHE)', area: 'Airport Rd, Lahore Cantt', lat: 31.5216, lng: 74.4036, kind: 'hub'},
+];
+
+const LAHORE_LANDMARKS_FC = {
+  type: 'FeatureCollection',
+  features: LAHORE_LANDMARKS.map((lm, idx) => ({
+    type: 'Feature',
+    geometry: {type: 'Point', coordinates: [lm.lng, lm.lat]},
+    properties: {
+      idx,
+      name: lm.name,
+      full: lm.full,
+      area: lm.area,
+      kind: lm.kind,
+      color: lm.kind === 'edu' ? '#4f46e5' : lm.kind === 'med' ? '#dc2626' : lm.kind === 'mall' ? '#9333ea' : '#0284c7',
+    },
+  })),
+};
+
 function createMapLibreEngine(maplibregl, container, data, nodes, shopsByNode, options, reportStatus) {
   container.innerHTML = '';
   const mapEl = document.createElement('div');
@@ -710,7 +773,7 @@ function createMapLibreEngine(maplibregl, container, data, nodes, shopsByNode, o
   let activeMarkers = [];
   const markersByNode = new Map();
 
-  const styleUrlFor = () => `/api/map-style?mode=${satellite ? 'satellite' : (darkMode ? 'dark' : 'light')}&traffic=${trafficOn ? 1 : 0}&v=2`;
+  const styleUrlFor = () => `/api/map-style?mode=${satellite ? 'satellite' : (darkMode ? 'dark' : 'light')}&traffic=${trafficOn ? 1 : 0}&v=3`;
 
   const map = new maplibregl.Map({
     container: mapEl,
@@ -911,6 +974,43 @@ function createMapLibreEngine(maplibregl, container, data, nodes, shopsByNode, o
         source: 'ns-route',
         layout: {'line-join': 'round', 'line-cap': 'round'},
         paint: {'line-color': routeColor, 'line-width': 5.5, 'line-opacity': 0.98},
+      });
+    }
+
+    if (!map.getSource('ns-landmarks')) {
+      const darkLabel = darkMode || satellite;
+      map.addSource('ns-landmarks', {type: 'geojson', data: LAHORE_LANDMARKS_FC});
+      map.addLayer({
+        id: 'ns-landmarks-dots',
+        type: 'circle',
+        source: 'ns-landmarks',
+        minzoom: 11.5,
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 11.5, 4.5, 15, 6.5],
+          'circle-color': ['get', 'color'],
+          'circle-stroke-width': 2,
+          'circle-stroke-color': darkLabel ? '#0b1210' : '#ffffff',
+        },
+      });
+      map.addLayer({
+        id: 'ns-landmarks-labels',
+        type: 'symbol',
+        source: 'ns-landmarks',
+        minzoom: 11.5,
+        layout: {
+          'text-field': ['get', 'name'],
+          'text-font': ['Noto-Bold'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 11.5, 11, 15, 13],
+          'text-offset': [0, 1.15],
+          'text-anchor': 'top',
+          'text-max-width': 12,
+          'text-optional': false,
+        },
+        paint: {
+          'text-color': darkLabel ? '#f1f5f9' : '#1e293b',
+          'text-halo-color': darkLabel ? 'rgba(9,18,15,0.92)' : 'rgba(255,255,255,0.95)',
+          'text-halo-width': 1.8,
+        },
       });
     }
 
@@ -1128,6 +1228,10 @@ function createMapLibreEngine(maplibregl, container, data, nodes, shopsByNode, o
 
   map.on('mouseenter', 'ns-shops-dots', () => { map.getCanvas().style.cursor = 'pointer'; });
   map.on('mouseleave', 'ns-shops-dots', () => { map.getCanvas().style.cursor = ''; });
+  map.on('mouseenter', 'ns-landmarks-dots', () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', 'ns-landmarks-dots', () => { map.getCanvas().style.cursor = ''; });
+  map.on('mouseenter', 'ns-landmarks-labels', () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', 'ns-landmarks-labels', () => { map.getCanvas().style.cursor = ''; });
 
   map.on('click', event => {
     const hit = map.getLayer('ns-shops-dots')
@@ -1140,6 +1244,24 @@ function createMapLibreEngine(maplibregl, container, data, nodes, shopsByNode, o
       if (node && shop) {
         const origin = resolveOrigin(lastOverlay, nodes, data.defaultNode);
         activePopup.setLngLat([node.lng, node.lat]).setHTML(shopPopupHtml(shop, node, origin)).addTo(map);
+        return;
+      }
+    }
+    const landmarkLayers = ['ns-landmarks-dots', 'ns-landmarks-labels'].filter(id => map.getLayer(id));
+    const lmHit = landmarkLayers.length ? map.queryRenderedFeatures(event.point, {layers: landmarkLayers}) : [];
+    if (lmHit.length) {
+      const p = lmHit[0].properties;
+      const lm = LAHORE_LANDMARKS[Number(p.idx)];
+      if (lm) {
+        const origin = resolveOrigin(lastOverlay, nodes, data.defaultNode);
+        const dirUrl = googleMapsDirectionsUrl(origin, {lat: lm.lat, lng: lm.lng}, lm.full);
+        const kindLabel = lm.kind === 'edu' ? 'University / Campus' : lm.kind === 'med' ? 'Hospital' : lm.kind === 'mall' ? 'Shopping Mall' : 'Major Hub';
+        activePopup.setLngLat([lm.lng, lm.lat]).setHTML(`<div class="map-popup">
+          <strong class="mp-title">${escapeHtml(lm.name)}</strong>
+          <p class="mp-sub">${escapeHtml(lm.full)}<br>${escapeHtml(lm.area)}</p>
+          <div class="mp-meta"><span class="mp-pill neutral">${kindLabel}</span></div>
+          ${dirUrl ? `<a class="mp-link" href="${escapeHtml(dirUrl)}" target="_blank" rel="noopener noreferrer">Open in Google Maps ↗</a>` : ''}
+        </div>`).addTo(map);
         return;
       }
     }
