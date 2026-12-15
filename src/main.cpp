@@ -192,16 +192,64 @@ int main(int argc, char* argv[]) {
 
         server.Get("/api/search", handler([&](const auto& req) {
             market.expireStaleOrders();
+            const int productId = queryInt(req, "product", "product", 1, 1000000);
+            const int startNode = queryInt(req, "node", "starting location", 0, 1000000);
+            const int radius = queryInt(req, "radius", "search radius", 0, 50000);
             const std::size_t limit = req.has_param("limit")
                 ? static_cast<std::size_t>(queryInt(req, "limit", "limit", 1, 20))
                 : 6;
-            const auto result = market.search(queryInt(req, "product", "product", 1, 1000000),
-                queryInt(req, "node", "starting location", 0, 1000000),
-                queryInt(req, "radius", "search radius", 0, 50000), limit);
+
+            const bool hasCustom = req.has_param("lat") && req.has_param("lng");
+            const double customLat = hasCustom ? queryDouble(req, "lat", "latitude", -90.0, 90.0) : 0.0;
+            const double customLng = hasCustom ? queryDouble(req, "lng", "longitude", -180.0, 180.0) : 0.0;
+            bool outsideCoverage = false;
+            int searchRadius = radius;
+            if (hasCustom) {
+                if (const auto snap = market.nearestNode(customLat, customLng)) {
+                    outsideCoverage = snap->meters > 25000;
+                }
+                searchRadius = outsideCoverage ? 0 : std::min(50000, radius + 3000);
+            }
+
+            const auto result = market.search(productId, startNode, searchRadius, hasCustom ? 20 : limit);
+            auto haversine = [](double lat1, double lng1, double lat2, double lng2) -> int {
+                constexpr double kPi = 3.14159265358979323846;
+                const double dLat = (lat2 - lat1) * kPi / 180.0;
+                const double dLng = (lng2 - lng1) * kPi / 180.0;
+                const double a = std::sin(dLat / 2.0) * std::sin(dLat / 2.0)
+                    + std::cos(lat1 * kPi / 180.0) * std::cos(lat2 * kPi / 180.0)
+                    * std::sin(dLng / 2.0) * std::sin(dLng / 2.0);
+                return static_cast<int>(std::llround(2.0 * 6371000.0 * std::atan2(std::sqrt(a), std::sqrt(std::max(0.0, 1.0 - a)))));
+            };
+
+            auto checkAndAdjust = [&](const Match& m) -> std::optional<json> {
+                json item = toJson(m);
+                if (hasCustom) {
+                    if (outsideCoverage) return std::nullopt;
+                    const auto it = market.nodes().find(m.shop.node);
+                    if (it == market.nodes().end() || !it->second.lat || !it->second.lng) return std::nullopt;
+                    const int hav = haversine(customLat, customLng, *it->second.lat, *it->second.lng);
+                    if (hav > radius) return std::nullopt;
+                    item["distance"] = hav;
+                }
+                return item;
+            };
+
             json available = json::array();
-            for (const auto& match : result.available) available.push_back(toJson(match));
+            for (const auto& match : result.available) {
+                if (auto kept = checkAndAdjust(match)) {
+                    available.push_back(std::move(*kept));
+                    if (available.size() >= limit) break;
+                }
+            }
+            json nearest = json(nullptr);
+            if (result.nearest) {
+                if (auto kept = checkAndAdjust(*result.nearest)) nearest = std::move(*kept);
+            }
+            if (nearest.is_null() && !available.empty()) nearest = available.front();
+
             return json{{"product", toJson(result.product)}, {"available", available},
-                        {"nearest", result.nearest ? toJson(*result.nearest) : json(nullptr)}};
+                        {"nearest", nearest}, {"outsideCoverage", outsideCoverage}};
         }));
 
         server.Get("/api/inventory", handler([&](const auto& req) {

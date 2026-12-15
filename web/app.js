@@ -1,7 +1,7 @@
 import {icon} from './icons.js';
 import {
   createMap, googleMapsDirectionsUrl, fetchRoadRoute, fetchRoadDistances,
-  getGoogleMapsKey, setGoogleMapsKey,
+  getGoogleMapsKey, setGoogleMapsKey, haversineMeters,
 } from './map.js';
 import {
   cleanupMotion, animateNavIndicator, animatePageEnter,
@@ -121,7 +121,7 @@ const locationLabel = id => {
 };
 const tile = name => `<span class="icon-tile">${icon(name)}</span>`;
 const meters = distance => distance < 1000 ? `${Math.round(distance)} m` : `${+(distance / 1000).toFixed(2)} km`;
-const matchDistance = match => match?.roadDistance ?? match?.distance ?? 0;
+const matchDistance = match => match?.roadDistance ?? match?.haversineDistance ?? match?.distance ?? 0;
 const formatDuration = (seconds, exact = false) => {
   if (!Number.isFinite(seconds) || seconds <= 0) return '';
   const mins = Math.max(1, Math.round(seconds / 60));
@@ -862,7 +862,7 @@ function renderDirectionsPanel(match, startId) {
     : (roadSteps?.length ? 'Live road route' : 'Road estimate');
 
   const originPrefix = buyer.customOrigin
-    ? `<p class="route-origin-note">From ${safe(buyer.customOrigin.label)} (near ${safe(locationNode(startId)?.area || locationName(startId))})</p>`
+    ? `<p class="route-origin-note">From ${safe(buyer.customOrigin.label)}${buyer.customOrigin.area ? ` (near ${safe(buyer.customOrigin.area)})` : ''}</p>`
     : '';
 
   const stepsHtml = roadSteps?.length
@@ -984,17 +984,57 @@ function showResults(result, start, selected = null, fetchLiveRoute = true, user
   lastBuyerResult = result;
   lastBuyerStart = start;
 
+  const origin = currentOriginFor(start);
+  const radiusLimit = Number(buyer.radius) || 2000;
   const uniqueAll = [];
   const seenIds = new Set();
-  for (const item of [result.nearest, ...result.available]) {
+  for (const item of [result.nearest, ...(result.available || [])]) {
     if (item && !seenIds.has(item.shop.id)) {
       seenIds.add(item.shop.id);
+      const shopNode = locationNode(item.shop.node);
+      if (origin && Number.isFinite(origin.lat) && shopNode && Number.isFinite(shopNode.lat)) {
+        item.haversineDistance = Math.round(haversineMeters(origin.lat, origin.lng, shopNode.lat, shopNode.lng));
+      }
       uniqueAll.push(item);
     }
   }
+
+  // Strictly enforce selected radius on BOTH straight-line Haversine and exact road distance
+  const inRadiusAll = [];
+  let closestExcludedInStock = null;
+  let closestExcludedAny = null;
+  const recordExcluded = (item, dist) => {
+    const shopNode = locationNode(item.shop.node);
+    const inStock = (item.listing.quantity || 0) > 0;
+    const rec = {
+      distance: Math.round(dist),
+      shopName: item.shop.name,
+      area: shopNode?.area || shopNode?.name || '',
+      inStock,
+      byRoad: Number.isFinite(item.roadDistance),
+    };
+    if (inStock && (!closestExcludedInStock || rec.distance < closestExcludedInStock.distance)) {
+      closestExcludedInStock = rec;
+    }
+    if (!closestExcludedAny || rec.distance < closestExcludedAny.distance) {
+      closestExcludedAny = rec;
+    }
+  };
+
+  for (const item of uniqueAll) {
+    const dist = matchDistance(item);
+    const hav = item.haversineDistance;
+    const effective = Number.isFinite(hav) ? Math.max(dist, hav) : dist;
+    if (effective <= radiusLimit) {
+      inRadiusAll.push(item);
+    } else {
+      recordExcluded(item, effective);
+    }
+  }
+
   const rawFiltered = buyer.inStockOnly
-    ? uniqueAll.filter(item => (item.listing.quantity || 0) > 0)
-    : uniqueAll;
+    ? inRadiusAll.filter(item => (item.listing.quantity || 0) > 0)
+    : inRadiusAll;
   const filtered = mergeSortMatches(rawFiltered, compareMatches);
 
   const defaultSelected = filtered.find(item => (item.listing.quantity || 0) > 0)?.shop.id ?? filtered[0]?.shop.id;
@@ -1004,8 +1044,35 @@ function showResults(result, start, selected = null, fetchLiveRoute = true, user
   const results = document.querySelector('#results');
   const titleEl = document.querySelector('#results-item');
   if (titleEl) {
-    titleEl.innerHTML = `${safe(result.product.name)} <span>(${filtered.length} ${filtered.length === 1 ? 'shop' : 'shops'})</span>`;
+    titleEl.innerHTML = `${safe(result.product.name)} <span>(${filtered.length} ${filtered.length === 1 ? 'shop' : 'shops'} within ${meters(radiusLimit)})</span>`;
   }
+
+  const renderEmptyState = () => {
+    const outsideCoverage = Boolean(buyer.customOrigin?.outsideCoverage || result.outsideCoverage);
+    const nearestOut = closestExcludedInStock || result.closestOutsideRoad || result.closestOutside || closestExcludedAny;
+    if (outsideCoverage) {
+      const awayText = nearestOut ? `${meters(nearestOut.distance)} away` : (buyer.customOrigin?.snapMeters ? `${meters(buyer.customOrigin.snapMeters)} away` : 'outside Lahore');
+      return `<div class="empty-state">${tile('MapPin')}<h3>Location outside Lahore coverage</h3>
+        <p>Your pinned location is <strong>${safe(awayText)}</strong> from the nearest Lahore shop. NearStock tracks live stock across 34 Lahore neighborhoods.</p>
+        <button type="button" class="primary" data-reset-lahore style="margin-top:10px">Reset to Lahore</button></div>`;
+    }
+    if (buyer.inStockOnly && inRadiusAll.length > 0) {
+      return `<div class="empty-state">${tile('MapPin')}<h3>No in-stock shops within ${meters(radiusLimit)}</h3>
+        <p>${inRadiusAll.length} ${inRadiusAll.length === 1 ? 'shop lists' : 'shops list'} ${safe(result.product.name)} within ${meters(radiusLimit)}, but none currently report stock.</p>
+        <button type="button" class="secondary" data-show-out style="margin-top:10px">Show out-of-stock shops</button></div>`;
+    }
+    if (nearestOut) {
+      const radiusChoices = [300, 500, 1000, 2000, 5000, 10000];
+      const nextRadius = radiusChoices.find(r => r > radiusLimit && r >= nearestOut.distance)
+        || radiusChoices.find(r => r > radiusLimit);
+      const viaRoad = nearestOut.byRoad ? ' by road' : '';
+      return `<div class="empty-state">${tile('MapPin')}<h3>No shops within ${meters(radiusLimit)}</h3>
+        <p>Closest shop with ${safe(result.product.name)} is <strong>${safe(nearestOut.shopName)}</strong> (${meters(nearestOut.distance)}${viaRoad}${nearestOut.area ? ` · ${safe(nearestOut.area)}` : ''}), which is outside your ${meters(radiusLimit)} radius.</p>
+        ${nextRadius ? `<button type="button" class="primary" data-expand-radius="${nextRadius}" style="margin-top:10px">Expand radius to ${meters(nextRadius)}</button>` : ''}</div>`;
+    }
+    return `<div class="empty-state">${tile('MapPin')}<h3>No shops within ${meters(radiusLimit)}</h3>
+      <p>No shop within ${meters(radiusLimit)} currently lists ${safe(result.product.name)}. Try widening the radius or choosing another area.</p></div>`;
+  };
 
   results.innerHTML = filtered.length ? filtered.map((item, idx) => {
     let label = 'More shops with stock';
@@ -1026,10 +1093,44 @@ function showResults(result, start, selected = null, fetchLiveRoute = true, user
     } else if (idx === 1 && !(filtered[0].listing.quantity > 0)) label = 'Closest alternative with stock';
     else if (!(item.listing.quantity > 0)) label = 'Out of stock';
     return resultCard(item, label, item.shop.id === activeSelected, start, idx, fetchLiveRoute);
-  }).join('') : `<div class="empty-state">${tile('MapPin')}<h3>No matching shops</h3>
-    <p>${buyer.inStockOnly ? 'No shop in this radius reports stock. Try turning off “In stock” or widening the radius.' : 'No reachable shop lists this product within the selected radius.'}</p></div>`;
+  }).join('') : renderEmptyState();
 
-  activeMap.update({start, nearest: result.nearest, match, roadRoute: match?.roadRoute || null, customOrigin: buyer.customOrigin});
+  results.querySelector('[data-reset-lahore]')?.addEventListener('click', () => {
+    buyer.customOrigin = null;
+    buyer.start = data.defaultNode;
+    const startSel = document.querySelector('#start');
+    if (startSel) startSel.value = String(buyer.start);
+    notify('Location reset to Lahore.');
+    document.querySelector('#buyer-search')?.requestSubmit?.();
+  });
+  results.querySelector('[data-expand-radius]')?.addEventListener('click', event => {
+    const nextR = Number(event.currentTarget.dataset.expandRadius);
+    if (Number.isFinite(nextR)) {
+      buyer.radius = nextR;
+      const radSel = document.querySelector('#radius');
+      if (radSel) radSel.value = String(nextR);
+      document.querySelector('#buyer-search')?.requestSubmit?.();
+    }
+  });
+  results.querySelector('[data-show-out]')?.addEventListener('click', () => {
+    buyer.inStockOnly = false;
+    const btn = document.querySelector('#toggle-instock');
+    if (btn) {
+      btn.classList.remove('active');
+      btn.setAttribute('aria-pressed', 'false');
+    }
+    showResults(result, start, null, false, false);
+  });
+
+  // Never show an out-of-radius shop pin or route on the map
+  activeMap.update({
+    start,
+    nearest: filtered[0] || null,
+    match,
+    roadRoute: match?.roadRoute || null,
+    customOrigin: buyer.customOrigin,
+    radius: radiusLimit,
+  });
   renderDirectionsPanel(match, start);
   renderHud(match, start);
 
@@ -1055,11 +1156,10 @@ function showResults(result, start, selected = null, fetchLiveRoute = true, user
     });
   });
 
-  if (fetchLiveRoute && uniqueAll.length) {
+  if (fetchLiveRoute && inRadiusAll.length) {
     const version = navigation;
     const rev = ++routeRenderRevision;
-    const origin = currentOriginFor(start);
-    const destNodes = uniqueAll.map(item => locationNode(item.shop.node)).filter(Boolean);
+    const destNodes = inRadiusAll.map(item => locationNode(item.shop.node)).filter(Boolean);
     const selectedDest = match ? locationNode(match.shop.node) : null;
 
     Promise.all([
@@ -1068,7 +1168,7 @@ function showResults(result, start, selected = null, fetchLiveRoute = true, user
     ]).then(([distMap, selectedRoute]) => {
       if (version !== navigation || rev !== routeRenderRevision) return;
       let updated = false;
-      for (const item of uniqueAll) {
+      for (const item of inRadiusAll) {
         const entry = distMap.get(item.shop.node);
         if (entry && Number.isFinite(entry.distance)) {
           if (item.roadDistance !== entry.distance || item.roadDuration !== entry.duration) updated = true;
@@ -1090,14 +1190,15 @@ function showResults(result, start, selected = null, fetchLiveRoute = true, user
         return;
       }
 
-      uniqueAll.sort((a, b) => matchDistance(a) - matchDistance(b) || a.listing.price - b.listing.price || a.shop.id - b.shop.id);
-      if (uniqueAll.length) result.nearest = uniqueAll[0];
-      result.available.sort((a, b) => matchDistance(a) - matchDistance(b) || a.listing.price - b.listing.price || a.shop.id - b.shop.id);
-
-      const nextList = (buyer.inStockOnly ? uniqueAll.filter(i => (i.listing.quantity || 0) > 0) : uniqueAll).slice().sort(compareMatches);
-      const nextSelected = userPicked
+      // Re-filter strictly on updated real road distances so nothing > radiusLimit survives
+      const validAfterRoad = inRadiusAll.filter(item => matchDistance(item) <= radiusLimit);
+      const nextList = mergeSortMatches(
+        buyer.inStockOnly ? validAfterRoad.filter(i => (i.listing.quantity || 0) > 0) : validAfterRoad,
+        compareMatches,
+      );
+      const nextSelected = userPicked && nextList.some(i => i.shop.id === activeSelected)
         ? activeSelected
-        : (nextList.find(i => (i.listing.quantity || 0) > 0)?.shop.id ?? nextList[0]?.shop.id);
+        : (nextList.find(i => (i.listing.quantity || 0) > 0)?.shop.id ?? nextList[0]?.shop.id ?? null);
       const nextMatch = nextList.find(i => i.shop.id === nextSelected);
       if (nextMatch && !nextMatch.roadRoute) {
         fetchRoadRoute(origin, locationNode(nextMatch.shop.node)).then(route => {
@@ -1241,15 +1342,23 @@ function renderBuyer(version) {
     try {
       const nearest = await api(query('nearest-node', {lat: lat.toFixed(6), lng: lng.toFixed(6)}));
       if (version !== navigation) return;
+      const outsideCoverage = nearest.meters > 25000;
       buyer.start = nearest.node.id;
       start.value = String(nearest.node.id);
-      buyer.customOrigin = {lat, lng, label, area: nearest.node.area, snapMeters: nearest.meters};
-      const away = nearest.meters > 15000
-        ? `outside Lahore — matched nearest area ${nearest.node.area}`
-        : `near ${nearest.node.name}, ${nearest.node.area}`;
-      notify(`${label} set ${away}.`);
+      buyer.customOrigin = {
+        lat,
+        lng,
+        label,
+        area: outsideCoverage ? '' : nearest.node.area,
+        snapMeters: nearest.meters,
+        outsideCoverage,
+      };
+      const away = outsideCoverage
+        ? `is ${meters(nearest.meters)} outside Lahore — NearStock covers 34 Lahore areas`
+        : `set near ${nearest.node.name}, ${nearest.node.area}`;
+      notify(`${label} ${away}.`);
       if (text.value.trim()) search();
-      else activeMap.update({start: buyer.start, customOrigin: buyer.customOrigin});
+      else activeMap.update({start: buyer.start, customOrigin: buyer.customOrigin, match: null, nearest: null, roadRoute: null, radius: buyer.radius});
     } catch (error) {
       if (version === navigation) notify(error.message);
     }
@@ -1283,6 +1392,7 @@ function renderBuyer(version) {
   activeMap = createMap(document.querySelector('#buyer-map'), data, {
     start: buyer.start,
     customOrigin: buyer.customOrigin,
+    radius: buyer.radius,
     dockOpen: buyer.dockOpen,
     onMapPick({lat, lng}) {
       if (version !== navigation) return;
@@ -1380,10 +1490,37 @@ function renderBuyer(version) {
       hideSuggestions();
       resultDiv.setAttribute('aria-busy', 'true');
       const origin = buyer.start;
-      const queryRadius = buyer.customOrigin
-        ? Math.min(50000, buyer.radius + Math.round(buyer.customOrigin.snapMeters || 0))
-        : buyer.radius;
-      const result = await api(query('search', {product: product.id, node: origin, radius: queryRadius}));
+      const params = {product: product.id, node: origin, radius: buyer.radius, limit: 20};
+      if (buyer.customOrigin && Number.isFinite(buyer.customOrigin.lat) && Number.isFinite(buyer.customOrigin.lng)) {
+        params.lat = buyer.customOrigin.lat.toFixed(6);
+        params.lng = buyer.customOrigin.lng.toFixed(6);
+      }
+      const result = await api(query('search', params));
+      if (!current() || request !== searchRevision) return;
+
+      // Pre-resolve exact road distances BEFORE rendering so out-of-radius shops never flash on screen
+      const originPoint = currentOriginFor(origin);
+      const candidates = [];
+      const seen = new Set();
+      for (const item of [result.nearest, ...(result.available || [])]) {
+        if (item && !seen.has(item.shop.id)) {
+          seen.add(item.shop.id);
+          candidates.push(item);
+        }
+      }
+      if (candidates.length && originPoint && Number.isFinite(originPoint.lat)) {
+        const destNodes = candidates.map(item => locationNode(item.shop.node)).filter(Boolean);
+        const distMap = await fetchRoadDistances(originPoint, destNodes);
+        if (!current() || request !== searchRevision) return;
+        for (const item of candidates) {
+          const entry = distMap.get(item.shop.node);
+          if (entry && Number.isFinite(entry.distance)) {
+            item.roadDistance = entry.distance;
+            item.roadDuration = entry.duration;
+            if (entry.source) item.roadSource = entry.source;
+          }
+        }
+      }
       if (current() && request === searchRevision) showResults(result, origin);
     } catch (error) {
       if (current() && request === searchRevision) {
@@ -1447,11 +1584,12 @@ function renderBuyer(version) {
     buyer.start = Number(start.value);
     buyer.customOrigin = null;
     if (text.value.trim()) search();
-    else activeMap.update({start: buyer.start, customOrigin: null});
+    else activeMap.update({start: buyer.start, customOrigin: null, match: null, nearest: null, roadRoute: null, radius: buyer.radius});
   });
   radius.addEventListener('change', () => {
     buyer.radius = Number(radius.value);
     if (text.value.trim()) search();
+    else activeMap.update({start: buyer.start, customOrigin: buyer.customOrigin, match: null, nearest: null, roadRoute: null, radius: buyer.radius});
   });
   if (buyer.term) search(buyer.product);
   animateBuyerEnter(app);
@@ -2911,6 +3049,8 @@ function autoDetectCurrentLocation() {
         const lat = position.coords.latitude;
         const lng = position.coords.longitude;
         const nearest = await api(query('nearest-node', {lat: lat.toFixed(6), lng: lng.toFixed(6)}));
+        // Only silently adopt live GPS on page boot if user is inside Lahore coverage (<= 25 km)
+        if (nearest.meters > 25000) return;
         buyer.start = nearest.node.id;
         buyer.customOrigin = {
           lat,
@@ -2918,6 +3058,7 @@ function autoDetectCurrentLocation() {
           label: 'Your location',
           area: nearest.node.area,
           snapMeters: nearest.meters,
+          outsideCoverage: false,
         };
         const startSelect = document.querySelector('#start');
         if (startSelect) startSelect.value = String(nearest.node.id);
@@ -3093,11 +3234,13 @@ async function startApp() {
           buyer.product = prod;
           buyer.term = prod.name;
         }
+        buyer.customOrigin = null;
         if (Number.isFinite(Number(card.shopNode))) {
           const areaNode = data.nodes.find(n => n.area === card.area) || locationNode(card.shopNode);
           if (areaNode) buyer.start = areaNode.id;
         }
-        location.hash = '#buyer';
+        if (location.hash === '#buyer') renderRoute();
+        else location.hash = '#buyer';
       },
       onReserveCard(card) {
         const shop = data.shops.find(s => s.id === card.shopId);

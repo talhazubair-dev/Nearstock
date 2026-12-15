@@ -28,7 +28,7 @@ function hasGeoCoordinates(data) {
   return Array.isArray(data?.nodes) && data.nodes.some(n => Number.isFinite(n.lat) && Number.isFinite(n.lng));
 }
 
-function haversineMeters(lat1, lng1, lat2, lng2) {
+export function haversineMeters(lat1, lng1, lat2, lng2) {
   const rad = d => d * Math.PI / 180;
   const dLat = rad(lat2 - lat1), dLng = rad(lng2 - lng1);
   const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLng / 2) ** 2;
@@ -296,8 +296,9 @@ function resolveOrigin(overlay, nodes, defaultNodeId) {
       lat: custom.lat,
       lng: custom.lng,
       name: custom.label || 'Your location',
-      area: custom.area || '',
+      area: custom.outsideCoverage ? 'Outside Lahore coverage' : (custom.area || ''),
       isCustom: true,
+      outsideCoverage: Boolean(custom.outsideCoverage),
     };
   }
   return nodes.get(overlay?.start ?? defaultNodeId) || null;
@@ -965,6 +966,20 @@ function createLeafletEngine(L, container, data, nodes, shopsByNode, options, re
       }
     }
 
+    let radiusCircle = null;
+    if (!overlay.hero && origin && Number.isFinite(origin.lat) && Number.isFinite(overlay.radius) && overlay.radius > 0) {
+      radiusCircle = L.circle([origin.lat, origin.lng], {
+        radius: overlay.radius,
+        color: origin.outsideCoverage ? '#c95434' : routeColor,
+        weight: 1.75,
+        opacity: 0.6,
+        dashArray: '6 6',
+        fillColor: origin.outsideCoverage ? '#c95434' : routeColor,
+        fillOpacity: 0.06,
+        interactive: false,
+      }).addTo(routeLayer);
+    }
+
     if (origin && Number.isFinite(origin.lat)) {
       fitPoints.push([origin.lat, origin.lng]);
       const tag = overlay.hero ? 'Start' : (origin.isCustom ? 'You are here' : '');
@@ -1036,6 +1051,8 @@ function createLeafletEngine(L, container, data, nodes, shopsByNode, options, re
     const pad = fitPadding();
     if (fitPoints.length > 1) {
       map.flyToBounds(fitPoints, {...pad, maxZoom: 16, duration: 0.65, easeLinearity: 0.25});
+    } else if (radiusCircle) {
+      map.flyToBounds(radiusCircle.getBounds(), {...pad, maxZoom: 16, duration: 0.65, easeLinearity: 0.25});
     } else if (fitPoints.length === 1) {
       map.flyTo(fitPoints[0], 15, {duration: 0.65, easeLinearity: 0.25});
     }
@@ -1345,6 +1362,22 @@ function createGoogleMapsEngine(google, container, data, nodes, shopsByNode, opt
       }
     }
 
+    let gRadiusCircle = null;
+    if (!overlay.hero && origin && Number.isFinite(origin.lat) && Number.isFinite(overlay.radius) && overlay.radius > 0) {
+      gRadiusCircle = new google.maps.Circle({
+        center: {lat: origin.lat, lng: origin.lng},
+        radius: overlay.radius,
+        strokeColor: origin.outsideCoverage ? '#c95434' : routeColor,
+        strokeOpacity: 0.55,
+        strokeWeight: 1.75,
+        fillColor: origin.outsideCoverage ? '#c95434' : routeColor,
+        fillOpacity: 0.06,
+        clickable: false,
+        map,
+      });
+      activeShapes.push(gRadiusCircle);
+    }
+
     if (origin && Number.isFinite(origin.lat)) {
       addBound(origin.lat, origin.lng);
       const originMarker = new google.maps.Marker({
@@ -1433,6 +1466,8 @@ function createGoogleMapsEngine(google, container, data, nodes, shopsByNode, opt
 
     if (pointCount > 1) {
       map.fitBounds(bounds, fitPadding());
+    } else if (gRadiusCircle && gRadiusCircle.getBounds()) {
+      map.fitBounds(gRadiusCircle.getBounds(), fitPadding());
     } else if (pointCount === 1) {
       map.panTo(bounds.getCenter());
       map.setZoom(15);

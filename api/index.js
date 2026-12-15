@@ -449,16 +449,28 @@ class Market {
     return results;
   }
 
-  search(productId, start, radius, limit = 6) {
+  search(productId, start, radius, limit = 6, customOrigin = null) {
     if (!this.nodes.has(start)) throw new Error('Choose a valid starting location.');
     const product = this.products.get(productId);
     if (!product) throw new Error('Choose a product from the catalog.');
     if (radius < 0) throw new Error('The search radius cannot be negative.');
 
     const listings = this.byProduct.get(productId);
-    if (!listings) return {product, nearest: null, available: []};
+    const hasCustom = Boolean(
+      customOrigin && Number.isFinite(customOrigin.lat) && Number.isFinite(customOrigin.lng),
+    );
+    const startNode = this.nodes.get(start);
+    const originLat = hasCustom ? customOrigin.lat : startNode?.lat;
+    const originLng = hasCustom ? customOrigin.lng : startNode?.lng;
+    const nearestSnap = hasCustom ? this.spatialIndex.nearest(customOrigin.lat, customOrigin.lng) : null;
+    const outsideCoverage = Boolean(nearestSnap && nearestSnap.meters > 25000);
 
-    // Dijkstra shortest path within radius
+    if (!listings) {
+      return {product, nearest: null, available: [], closestOutside: null, outsideCoverage};
+    }
+
+    // Dijkstra shortest path within radius (expanded slightly when customOrigin is inside coverage so local paths exist)
+    const dijkstraRadius = hasCustom && !outsideCoverage ? Math.min(50000, radius + 3000) : radius;
     const dist = new Map([[start, 0]]);
     const prev = new Map();
     const heap = [[0, start]];
@@ -491,18 +503,20 @@ class Market {
       }
     };
 
-    while (heap.length) {
-      const [curDist, node] = popMin();
-      if (curDist !== dist.get(node)) continue;
-      for (const roadIdx of this.adjacency.get(node) || []) {
-        const road = this.roads[roadIdx];
-        const next = node === road.from ? road.to : road.from;
-        if (road.meters > radius - curDist) continue;
-        const nextDist = curDist + road.meters;
-        if (dist.has(next) && dist.get(next) <= nextDist) continue;
-        dist.set(next, nextDist);
-        prev.set(next, {node, roadIdx});
-        pushHeap([nextDist, next]);
+    if (!outsideCoverage) {
+      while (heap.length) {
+        const [curDist, node] = popMin();
+        if (curDist !== dist.get(node)) continue;
+        for (const roadIdx of this.adjacency.get(node) || []) {
+          const road = this.roads[roadIdx];
+          const next = node === road.from ? road.to : road.from;
+          if (road.meters > dijkstraRadius - curDist) continue;
+          const nextDist = curDist + road.meters;
+          if (dist.has(next) && dist.get(next) <= nextDist) continue;
+          dist.set(next, nextDist);
+          prev.set(next, {node, roadIdx});
+          pushHeap([nextDist, next]);
+        }
       }
     }
 
@@ -537,37 +551,96 @@ class Market {
     };
 
     const rawCandidates = [];
+    let closestOutsideInStock = null;
+    let closestOutsideAny = null;
+    const considerOutside = (shop, shopNode, distanceMeters, inStock) => {
+      const rec = {
+        distance: Math.round(distanceMeters),
+        shopName: shop.name,
+        area: shopNode?.area || shopNode?.name || '',
+        inStock,
+      };
+      if (inStock && (!closestOutsideInStock || rec.distance < closestOutsideInStock.distance)) {
+        closestOutsideInStock = rec;
+      }
+      if (!closestOutsideAny || rec.distance < closestOutsideAny.distance) {
+        closestOutsideAny = rec;
+      }
+    };
+
     for (const [shopId, listing] of listings) {
       const shop = this.shops.get(shopId);
-      if (!shop || !dist.has(shop.node)) continue;
+      if (!shop) continue;
+      const shopNode = this.nodes.get(shop.node);
       const qty = listing.quantity === null ? -1 : Number(listing.quantity);
-      rawCandidates.push({
-        meters: dist.get(shop.node),
-        inStockRank: qty > 0 ? 0 : 1,
-        price: listing.price,
-        quantity: qty,
-        acceptMinutes: Number(shop.acceptMinutes) || 10,
-        updated: listing.updated || '',
-        shopId,
-        shop,
-        listing,
-      });
+      const inStock = qty > 0;
+
+      const hasCoords = Number.isFinite(originLat) && Number.isFinite(originLng)
+        && Number.isFinite(shopNode?.lat) && Number.isFinite(shopNode?.lng);
+      const hav = hasCoords
+        ? Math.round(haversineMeters(originLat, originLng, shopNode.lat, shopNode.lng))
+        : null;
+
+      if (hasCustom) {
+        // Real road distance is always >= straight-line Haversine distance; strictly enforce <= radius!
+        if (hav === null || hav > radius) {
+          if (hav !== null) considerOutside(shop, shopNode, hav, inStock);
+          continue;
+        }
+        rawCandidates.push({
+          meters: hav,
+          inStockRank: inStock ? 0 : 1,
+          price: listing.price,
+          quantity: qty,
+          acceptMinutes: Number(shop.acceptMinutes) || 10,
+          updated: listing.updated || '',
+          shopId,
+          shop,
+          listing,
+        });
+      } else {
+        if (!dist.has(shop.node)) {
+          if (hav !== null) considerOutside(shop, shopNode, hav, inStock);
+          continue;
+        }
+        const graphDist = dist.get(shop.node);
+        const effectiveDist = hav !== null ? Math.max(graphDist, hav) : graphDist;
+        if (effectiveDist > radius) {
+          considerOutside(shop, shopNode, effectiveDist, inStock);
+          continue;
+        }
+        rawCandidates.push({
+          meters: effectiveDist,
+          inStockRank: inStock ? 0 : 1,
+          price: listing.price,
+          quantity: qty,
+          acceptMinutes: Number(shop.acceptMinutes) || 10,
+          updated: listing.updated || '',
+          shopId,
+          shop,
+          listing,
+        });
+      }
     }
     const candidates = mergeSort(rawCandidates);
 
     const buildMatch = cand => {
       const nodePath = [cand.shop.node];
       const steps = [];
-      let cur = cand.shop.node;
-      while (cur !== start) {
-        const parent = prev.get(cur);
-        const road = this.roads[parent.roadIdx];
-        steps.push({to: cur, meters: road.meters, road: road.name});
-        cur = parent.node;
-        nodePath.push(cur);
+      if (dist.has(cand.shop.node)) {
+        let cur = cand.shop.node;
+        while (cur !== start && prev.has(cur)) {
+          const parent = prev.get(cur);
+          const road = this.roads[parent.roadIdx];
+          steps.push({to: cur, meters: road.meters, road: road.name});
+          cur = parent.node;
+          nodePath.push(cur);
+        }
+        nodePath.reverse();
+        steps.reverse();
+      } else if (cand.shop.node !== start) {
+        nodePath.unshift(start);
       }
-      nodePath.reverse();
-      steps.reverse();
       return {
         shop: {
           id: cand.shop.id,
@@ -575,6 +648,7 @@ class Market {
           name: cand.shop.name,
           phone: cand.shop.phone,
           category: cand.shop.category,
+          acceptMinutes: cand.acceptMinutes,
         },
         listing: cand.listing,
         distance: cand.meters,
@@ -588,7 +662,8 @@ class Market {
       .filter(c => (c.listing.quantity || 0) > 0)
       .slice(0, limit)
       .map(buildMatch);
-    return {product, nearest, available};
+    const closestOutside = available.length ? null : (closestOutsideInStock || closestOutsideAny);
+    return {product, nearest, available, closestOutside, outsideCoverage};
   }
 }
 
@@ -1081,7 +1156,15 @@ export async function GET(request) {
       const radius = parseIntParam(url.searchParams.get('radius'), 'search radius', 0, 50000);
       const limitRaw = url.searchParams.get('limit');
       const limit = limitRaw !== null ? parseIntParam(limitRaw, 'limit', 1, 20) : 6;
-      return jsonResponse(market.search(product, node, radius, limit));
+      const latRaw = url.searchParams.get('lat');
+      const lngRaw = url.searchParams.get('lng');
+      const customOrigin = latRaw !== null && lngRaw !== null
+        ? {
+            lat: parseFloatParam(latRaw, 'latitude', -90, 90),
+            lng: parseFloatParam(lngRaw, 'longitude', -180, 180),
+          }
+        : null;
+      return jsonResponse(market.search(product, node, radius, limit, customOrigin));
     }
 
     if (route === 'inventory') {
