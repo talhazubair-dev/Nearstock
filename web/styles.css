@@ -272,6 +272,8 @@ svg:not(.leaflet-zoom-animated){width:18px;height:18px;display:block;flex:none}
 }
 .secondary{color:var(--ink);border-color:var(--glass-stroke);background:var(--paper)}
 .secondary:hover,.icon-button:hover{border-color:var(--green);background:var(--green-soft);color:var(--green)}
+.danger-btn{color:var(--terracotta);border-color:rgba(200,80,50,0.34);background:var(--terracotta-soft)}
+.danger-btn:hover{border-color:var(--terracotta);background:var(--terracotta);color:#fff}
 .text-button{background:transparent;color:var(--green);padding:4px 0;min-height:0}
 .text-button:hover{text-decoration:underline;text-underline-offset:4px}
 .icon-button{

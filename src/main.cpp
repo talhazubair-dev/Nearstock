@@ -22,10 +22,11 @@ json toJson(const Product& item) {
     return {{"id", item.id}, {"name", item.name}, {"category", item.category}, {"keywords", item.keywords}};
 }
 
-json toJson(const Shop& shop, bool includeOwner = false) {
+json toJson(const Shop& shop, bool includeOwner = false, int baseMaxShopId = 102) {
     json result = {{"id", shop.id}, {"node", shop.node}, {"name", shop.name},
                    {"phone", shop.phone}, {"category", shop.category},
-                   {"acceptMinutes", shop.acceptMinutes}};
+                   {"acceptMinutes", shop.acceptMinutes},
+                   {"custom", shop.id > baseMaxShopId}};
     if (includeOwner) result["owner"] = shop.owner;
     return result;
 }
@@ -281,6 +282,15 @@ int main(int argc, char* argv[]) {
             return toJson(market.saveListing(bodyInt(data.at("shop"), "shop", 1, 1000000),
                 bodyInt(data.at("product"), "product", 0, 1000000), data.value("name", ""),
                 data.value("category", ""), quantity, bodyInt(data.at("price"), "price", 0, 100000000)));
+        }));
+
+        server.Delete("/api/shop", handler([&](const auto& req) {
+            const auto data = body(req);
+            const int shopId = data.contains("id")
+                ? bodyInt(data.at("id"), "shop", 1, 1000000)
+                : bodyInt(data.at("shop"), "shop", 1, 1000000);
+            market.removeShop(shopId);
+            return json{{"removed", true}, {"id", shopId}};
         }));
 
         server.Delete("/api/inventory", handler([&](const auto& req) {

@@ -190,6 +190,27 @@ public:
         }
     }
 
+    bool removeById(int id) {
+        ListNode* prev = nullptr;
+        ListNode* cur = head_.get();
+        while (cur) {
+            if (cur->data.id == id) {
+                if (!prev) {
+                    head_ = std::move(cur->next);
+                    if (!head_) tail_ = nullptr;
+                } else {
+                    if (tail_ == cur) tail_ = prev;
+                    prev->next = std::move(cur->next);
+                }
+                --size_;
+                return true;
+            }
+            prev = cur;
+            cur = cur->next.get();
+        }
+        return false;
+    }
+
     template <typename Fn>
     void forEach(Fn&& fn) const {
         for (const ListNode* cur = head_.get(); cur; cur = cur->next.get()) {
@@ -221,6 +242,8 @@ public:
     SearchResult search(int product, int start, int radius, std::size_t limit = 6) const;
     std::optional<NearestNode> nearestNode(double lat, double lng) const;
     Shop saveShop(Shop shop);
+    void removeShop(int shopId);
+    int baseMaxShopId() const { return baseMaxShopId_; }
     Listing saveListing(int shop, int product, std::string name, std::string category,
                         std::optional<int> quantity, int price);
     void removeListing(int shop, int product);
@@ -257,6 +280,7 @@ private:
     std::deque<PickupOrder> orderQueue_;
     std::unordered_set<std::string> issuedOrderCodes_;
     long long orderSequence_ = 1000;
+    int baseMaxShopId_ = 102;
 };
 
 std::string normalized(const std::string& value);

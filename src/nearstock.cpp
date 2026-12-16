@@ -783,6 +783,26 @@ Listing Market::saveListing(int shop, int product, std::string name, std::string
     return listing;
 }
 
+void Market::removeShop(int shopId) {
+    if (!state_.shops.count(shopId)) {
+        throw std::invalid_argument("This shop no longer exists.");
+    }
+    if (shopId <= baseMaxShopId_) {
+        throw std::invalid_argument("Built-in demo stores cannot be deleted. You can delete any shop you created.");
+    }
+    State updated = state_;
+    updated.shopRegistry.removeById(shopId);
+    updated.shops.erase(shopId);
+    for (auto& [prodId, shopsMap] : updated.byProduct) {
+        shopsMap.erase(shopId);
+    }
+    orderQueue_.erase(
+        std::remove_if(orderQueue_.begin(), orderQueue_.end(),
+                       [shopId](const PickupOrder& o) { return o.shop == shopId; }),
+        orderQueue_.end());
+    commit(std::move(updated));
+}
+
 void Market::removeListing(int shop, int product) {
     if (!state_.byProduct.count(product) || !state_.byProduct.at(product).count(shop)) {
         throw std::invalid_argument("This inventory listing no longer exists.");

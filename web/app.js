@@ -68,6 +68,13 @@ function rememberMyShop(id) {
   try { localStorage.setItem('nearstock-my-shops', JSON.stringify(list)); } catch {}
 }
 
+function forgetMyShop(id) {
+  const clean = Number(id);
+  if (!Number.isFinite(clean)) return;
+  const list = getMyShopIds().filter(x => x !== clean);
+  try { localStorage.setItem('nearstock-my-shops', JSON.stringify(list)); } catch {}
+}
+
 const popular = [
   ['AA Batteries', 'BatteryMedium'],
   ['Milk', 'Milk'],
@@ -1898,6 +1905,7 @@ function renderSeller(skipHeroAnim = false) {
           <button type="button" class="secondary" id="view-on-map">${icon('Map')} View on Buyer Map</button>
           <button type="button" class="secondary" id="edit-shop">${icon('Pencil')} Shop details</button>
           <button type="button" class="secondary" id="register-shop">${icon('Store')} Register new shop</button>
+          ${shop.custom ? `<button type="button" class="secondary danger-btn" id="delete-shop">${icon('Trash2')} Delete shop</button>` : ''}
         </div>
       </div>
 
@@ -2104,6 +2112,7 @@ function renderSeller(skipHeroAnim = false) {
   if (!shop) return;
 
   document.querySelector('#edit-shop').addEventListener('click', () => openShop(shop));
+  document.querySelector('#delete-shop')?.addEventListener('click', () => confirmDeleteShop(shop));
   document.querySelector('#add-listing').addEventListener('click', () => openListing());
   document.querySelector('#hero-add-listing')?.addEventListener('click', () => openListing());
   document.querySelector('#view-on-map')?.addEventListener('click', () => {
@@ -2731,8 +2740,21 @@ function openGoogleMapsModal(onSaved) {
   });
 }
 
+function confirmDeleteShop(shop) {
+  modal('Delete created shop?', `<p>Permanently remove <strong>${safe(shop.name)}</strong>, its shelf inventory, and any pending pickup orders from NearStock?</p>
+    ${modalActions('Delete shop')}`, async () => {
+    await write('shop', {id: shop.id}, 'DELETE');
+    forgetMyShop(shop.id);
+    data = await api('bootstrap');
+    return null;
+  }, `${shop.name} deleted.`);
+}
+
 function openShop(shop) {
   let pickerMap = null;
+  const deleteAction = shop?.custom
+    ? `<button type="button" class="text-button danger" id="modal-delete-shop">${icon('Trash2')} Delete shop</button>`
+    : '';
   const form = modal(shop ? 'Edit shop details' : 'Register a shop',
     `${fieldInput('shop-name', 'Shop name', shop?.name, 'maxlength="100" required placeholder="e.g. Al-Noor Super Mart"')}
     ${fieldInput('shop-owner', 'Owner name', shop?.owner, 'maxlength="100" required placeholder="e.g. Muhammad Ali"')}
@@ -2753,7 +2775,7 @@ function openShop(shop) {
     </div>
     ${selectField({id: 'shop-location', value: shop?.node ?? '',
       choices: [['', 'Choose an area / sub-area'], ...locations()], glyph: 'MapPin', required: true, ariaLabel: 'Shop area and sub-area'})}
-    ${modalActions(shop ? 'Save details' : 'Register shop')}`, async values => {
+    ${modalActions(shop ? 'Save details' : 'Register shop', deleteAction)}`, async values => {
       const saved = await write('shop', {
         id: shop?.id ?? 0,
         node: Number(values.get('shop-location')),
@@ -2772,6 +2794,7 @@ function openShop(shop) {
   const statusEl = form.querySelector('#shop-picker-status');
   const mapBox = form.querySelector('#shop-picker-map');
   const gpsBtn = form.querySelector('#shop-gps-match');
+  form.querySelector('#modal-delete-shop')?.addEventListener('click', () => confirmDeleteShop(shop));
 
   async function matchCoords(lat, lng, label) {
     try {

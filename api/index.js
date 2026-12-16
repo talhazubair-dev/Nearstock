@@ -278,6 +278,20 @@ class LinkedList {
     else this.append(data);
   }
 
+  removeById(id) {
+    let prev = null;
+    for (let cur = this.head; cur; prev = cur, cur = cur.next) {
+      if (cur.data.id === id) {
+        if (!prev) this.head = cur.next;
+        else prev.next = cur.next;
+        if (this.tail === cur) this.tail = prev;
+        this.length--;
+        return true;
+      }
+    }
+    return false;
+  }
+
   toArray() {
     const out = [];
     for (let cur = this.head; cur; cur = cur.next) out.push(cur.data);
@@ -376,6 +390,7 @@ class Market {
         });
       }
     }
+    this.baseMaxShopId = this.shops.size ? Math.max(...this.shops.keys()) : 0;
   }
 
   indexProduct(product) {
@@ -703,7 +718,7 @@ async function redisCommand(command) {
 }
 
 function emptyDelta() {
-  return {shops: {}, products: {}, listings: {}, deleted: {}, orders: [], nextOrderSeq: 1000, usedOrderCodes: []};
+  return {shops: {}, deletedShops: {}, products: {}, listings: {}, deleted: {}, orders: [], nextOrderSeq: 1000, usedOrderCodes: []};
 }
 
 async function loadRemoteDelta() {
@@ -714,6 +729,7 @@ async function loadRemoteDelta() {
     const parsed = JSON.parse(raw);
     return {
       shops: parsed.shops && typeof parsed.shops === 'object' ? parsed.shops : {},
+      deletedShops: parsed.deletedShops && typeof parsed.deletedShops === 'object' ? parsed.deletedShops : {},
       products: parsed.products && typeof parsed.products === 'object' ? parsed.products : {},
       listings: parsed.listings && typeof parsed.listings === 'object' ? parsed.listings : {},
       deleted: parsed.deleted && typeof parsed.deleted === 'object' ? parsed.deleted : {},
@@ -764,6 +780,7 @@ function applyDeltaToMarket(market, delta) {
     }
   }
   for (const shop of Object.values(delta.shops || {})) {
+    if (delta.deletedShops?.[String(shop.id)]) continue;
     const parsedAccept = Number(shop.acceptMinutes);
     const acceptMinutes = [2, 4, 6, 8, 10].includes(parsedAccept) ? parsedAccept : 10;
     const clean = {
@@ -777,6 +794,15 @@ function applyDeltaToMarket(market, delta) {
     };
     market.shopRegistry.upsert(clean);
     market.shops.set(clean.id, clean);
+  }
+  for (const idStr of Object.keys(delta.deletedShops || {})) {
+    const shopId = Number(idStr);
+    if (!Number.isFinite(shopId) || shopId <= market.baseMaxShopId) continue;
+    market.shopRegistry.removeById(shopId);
+    market.shops.delete(shopId);
+    for (const shopsMap of market.byProduct.values()) {
+      shopsMap.delete(shopId);
+    }
   }
   for (const key of Object.keys(delta.deleted || {})) {
     const [shopStr, prodStr] = key.split(':');
@@ -1161,7 +1187,7 @@ export async function GET(request) {
         tomtomMaps: isTomTomEnabled(),
         nodes: [...market.nodes.values()],
         roads: market.roads,
-        shops: market.shopRegistry.toArray().map(({owner, ...rest}) => rest),
+        shops: market.shopRegistry.toArray().map(({owner, ...rest}) => ({...rest, custom: rest.id > market.baseMaxShopId})),
         products: market.productRegistry.toArray(),
       });
     }
@@ -1211,7 +1237,7 @@ export async function GET(request) {
         if (listing) rows.push({product: market.products.get(productId), listing});
       }
       rows.sort((a, b) => a.product.name.localeCompare(b.product.name));
-      return jsonResponse({shop, rows});
+      return jsonResponse({shop: {...shop, custom: shop.id > market.baseMaxShopId}, rows});
     }
 
     if (route === 'orders') {
@@ -1276,14 +1302,18 @@ export async function POST(request) {
         ? parseIntParam(data.acceptMinutes, 'acceptance timer', 2, 10)
         : 10;
       if (acceptRaw % 2 !== 0) throw new Error('Choose an even acceptance timer between 2 and 10 minutes.');
-      if (id === 0) id = market.shops.size ? Math.max(...market.shops.keys()) + 1 : 1;
+      if (id === 0) {
+        const allIds = [...market.shops.keys(), ...Object.keys(localDelta.deletedShops || {}).map(Number).filter(Number.isFinite)];
+        id = allIds.length ? Math.max(...allIds) + 1 : 1;
+      }
       const shop = {id, node, name, owner, phone, category, acceptMinutes: acceptRaw};
       market.shopRegistry.upsert(shop);
       market.shops.set(id, shop);
+      delete localDelta.deletedShops[String(id)];
       localDelta.shops[String(id)] = shop;
       await saveRemoteDelta(localDelta);
       cachedDeltaRaw = JSON.stringify(localDelta);
-      return jsonResponse(shop);
+      return jsonResponse({...shop, custom: id > market.baseMaxShopId});
     }
 
     if (route === 'inventory') {
@@ -1465,6 +1495,31 @@ export async function DELETE(request) {
     const market = await getMarket(true);
     const url = new URL(request.url);
     const route = resolveRoute(url);
+    if (route === 'shop') {
+      const data = await request.json();
+      const shopId = parseIntParam(data.id ?? data.shop, 'shop', 1, MAX_ID);
+      if (!market.shops.has(shopId)) throw new Error('This shop no longer exists.');
+      if (shopId <= market.baseMaxShopId) {
+        throw new Error('Built-in demo stores cannot be deleted. You can delete any shop you created.');
+      }
+      market.shopRegistry.removeById(shopId);
+      market.shops.delete(shopId);
+      for (const shopsMap of market.byProduct.values()) {
+        shopsMap.delete(shopId);
+      }
+      delete localDelta.shops[String(shopId)];
+      localDelta.deletedShops = localDelta.deletedShops || {};
+      localDelta.deletedShops[String(shopId)] = true;
+      for (const key of Object.keys(localDelta.listings || {})) {
+        if (key.startsWith(`${shopId}:`)) delete localDelta.listings[key];
+      }
+      if (Array.isArray(localDelta.orders)) {
+        localDelta.orders = localDelta.orders.filter(o => Number(o.shop) !== shopId);
+      }
+      await saveRemoteDelta(localDelta);
+      cachedDeltaRaw = JSON.stringify(localDelta);
+      return jsonResponse({removed: true, id: shopId});
+    }
     if (route === 'inventory') {
       const data = await request.json();
       const shopId = parseIntParam(data.shop, 'shop', 1, MAX_ID);
