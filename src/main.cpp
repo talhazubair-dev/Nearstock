@@ -26,7 +26,8 @@ json toJson(const Shop& shop, bool includeOwner = false, int baseMaxShopId = 102
     json result = {{"id", shop.id}, {"node", shop.node}, {"name", shop.name},
                    {"phone", shop.phone}, {"category", shop.category},
                    {"acceptMinutes", shop.acceptMinutes},
-                   {"custom", shop.id > baseMaxShopId}};
+                   {"custom", shop.id > baseMaxShopId},
+                   {"hasPassword", !shop.passwordHash.empty()}};
     if (includeOwner) result["owner"] = shop.owner;
     return result;
 }
@@ -272,7 +273,7 @@ int main(int argc, char* argv[]) {
                       bodyInt(data.at("node"), "location", 0, 1000000), data.at("name").template get<std::string>(),
                       data.at("owner").template get<std::string>(), data.at("phone").template get<std::string>(),
                       data.at("category").template get<std::string>(), acceptMinutes};
-            return toJson(market.saveShop(std::move(shop)), true);
+            return toJson(market.saveShop(std::move(shop), data.value("password", "")), true);
         }));
 
         server.Post("/api/inventory", handler([&](const auto& req) {
@@ -289,7 +290,7 @@ int main(int argc, char* argv[]) {
             const int shopId = data.contains("id")
                 ? bodyInt(data.at("id"), "shop", 1, 1000000)
                 : bodyInt(data.at("shop"), "shop", 1, 1000000);
-            market.removeShop(shopId);
+            market.removeShop(shopId, data.value("password", ""));
             return json{{"removed", true}, {"id", shopId}};
         }));
 

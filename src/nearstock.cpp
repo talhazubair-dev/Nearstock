@@ -713,7 +713,36 @@ std::optional<NearestNode> Market::nearestNode(double lat, double lng) const {
     return spatialIndex_.nearest(lat, lng);
 }
 
-Shop Market::saveShop(Shop shop) {
+std::string hashShopPassword(const std::string& raw, const std::string& salt) {
+    // Iterative FNV-1a 64-bit salted digest (portable C++17 fallback)
+    uint64_t h1 = 14695981039346656037ULL;
+    uint64_t h2 = 1099511628211ULL;
+    const std::string input = salt + ":" + raw;
+    for (int round = 0; round < 1024; ++round) {
+        for (unsigned char c : input) {
+            h1 ^= static_cast<uint64_t>(c + round);
+            h1 *= 1099511628211ULL;
+            h2 ^= static_cast<uint64_t>(c) + (h1 >> 7);
+            h2 *= 14695981039346656037ULL;
+        }
+    }
+    std::ostringstream oss;
+    oss << salt << ':' << std::hex << std::setfill('0') << std::setw(16) << h1 << std::setw(16) << h2;
+    return oss.str();
+}
+
+bool verifyShopPassword(const std::string& raw, const std::string& stored) {
+    const auto sep = stored.find(':');
+    if (sep == std::string::npos || sep == 0) return false;
+    const std::string salt = stored.substr(0, sep);
+    const std::string expected = hashShopPassword(raw, salt);
+    if (expected.size() != stored.size()) return false;
+    unsigned char diff = 0;
+    for (std::size_t i = 0; i < expected.size(); ++i) diff |= static_cast<unsigned char>(expected[i] ^ stored[i]);
+    return diff == 0;
+}
+
+Shop Market::saveShop(Shop shop, const std::string& password) {
     shop.name = fieldText(std::move(shop.name), "shop name");
     shop.owner = fieldText(std::move(shop.owner), "owner name");
     shop.phone = fieldText(std::move(shop.phone), "phone number", 32);
@@ -730,8 +759,23 @@ Shop Market::saveShop(Shop shop) {
     if (shop.acceptMinutes < 2 || shop.acceptMinutes > 10 || (shop.acceptMinutes % 2) != 0) {
         throw std::invalid_argument("Choose an even acceptance timer between 2 and 10 minutes.");
     }
-    if (shop.id != 0 && !state_.shops.count(shop.id)) throw std::invalid_argument("Shop not found.");
-    if (shop.id == 0) shop.id = state_.shops.empty() ? 1 : state_.shops.rbegin()->first + 1;
+    const bool isNew = (shop.id == 0);
+    if (!isNew && !state_.shops.count(shop.id)) throw std::invalid_argument("Shop not found.");
+    if (isNew) {
+        if (password.size() < 4 || password.size() > 64) {
+            throw std::invalid_argument("Set a shop password between 4 and 64 characters.");
+        }
+        shop.id = state_.shops.empty() ? 1 : state_.shops.rbegin()->first + 1;
+        shop.passwordHash = hashShopPassword(password, std::to_string(shop.id) + "ns" + std::to_string(std::time(nullptr)));
+    } else {
+        shop.passwordHash = state_.shops.at(shop.id).passwordHash;
+        if (shop.passwordHash.empty() && !password.empty()) {
+            if (password.size() < 4 || password.size() > 64) {
+                throw std::invalid_argument("Set a shop password between 4 and 64 characters.");
+            }
+            shop.passwordHash = hashShopPassword(password, std::to_string(shop.id) + "ns" + std::to_string(std::time(nullptr)));
+        }
+    }
     if (shop.id > maxId) throw std::invalid_argument("The shop catalog is full.");
 
     State updated = state_;
@@ -783,12 +827,16 @@ Listing Market::saveListing(int shop, int product, std::string name, std::string
     return listing;
 }
 
-void Market::removeShop(int shopId) {
+void Market::removeShop(int shopId, const std::string& password) {
     if (!state_.shops.count(shopId)) {
         throw std::invalid_argument("This shop no longer exists.");
     }
     if (shopId <= baseMaxShopId_) {
         throw std::invalid_argument("Built-in demo stores cannot be deleted. You can delete any shop you created.");
+    }
+    const std::string& stored = state_.shops.at(shopId).passwordHash;
+    if (!stored.empty() && !verifyShopPassword(password, stored)) {
+        throw std::invalid_argument("Incorrect shop password. Only the creator can delete this shop.");
     }
     State updated = state_;
     updated.shopRegistry.removeById(shopId);

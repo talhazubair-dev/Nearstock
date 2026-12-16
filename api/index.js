@@ -1,6 +1,7 @@
 // NearStock Vercel Serverless API (AVLTree + LinkedList + Trie + Dijkstra + Upstash Redis)
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {handleChatRequest} from './chat-engine.js';
 import {computeRoute, computeDistanceMatrix, isGoogleRoutesEnabled, isTomTomEnabled, fetchMapTile, fetchMapStyle} from './routing.js';
@@ -65,6 +66,37 @@ function withinEditDistanceOne(a, b) {
   }
   if (i < m || j < n) diffs++;
   return diffs <= 1;
+}
+
+function hashShopPassword(raw) {
+  const pw = String(raw ?? '').trim();
+  if (pw.length < 4 || pw.length > 64) {
+    throw new Error('Set a shop password between 4 and 64 characters.');
+  }
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(pw, salt, 32).toString('hex');
+  return `${salt}:${hash}`;
+}
+
+function verifyShopPassword(raw, stored) {
+  if (!stored || typeof stored !== 'string' || !stored.includes(':')) return false;
+  const pw = String(raw ?? '').trim();
+  if (!pw) return false;
+  const [salt, hex] = stored.split(':');
+  if (!salt || !hex) return false;
+  const expected = Buffer.from(hex, 'hex');
+  const actual = crypto.scryptSync(pw, salt, expected.length);
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
+
+function publicShop(shop, baseMaxShopId, includeOwner = false) {
+  const {owner, passwordHash, ...rest} = shop;
+  return {
+    ...rest,
+    ...(includeOwner ? {owner} : {}),
+    custom: shop.id > baseMaxShopId,
+    hasPassword: Boolean(passwordHash),
+  };
 }
 
 function parseCsvLine(line) {
@@ -791,6 +823,7 @@ function applyDeltaToMarket(market, delta) {
       phone: String(shop.phone),
       category: String(shop.category),
       acceptMinutes,
+      ...(shop.passwordHash ? {passwordHash: String(shop.passwordHash)} : {}),
     };
     market.shopRegistry.upsert(clean);
     market.shops.set(clean.id, clean);
@@ -1187,7 +1220,7 @@ export async function GET(request) {
         tomtomMaps: isTomTomEnabled(),
         nodes: [...market.nodes.values()],
         roads: market.roads,
-        shops: market.shopRegistry.toArray().map(({owner, ...rest}) => ({...rest, custom: rest.id > market.baseMaxShopId})),
+        shops: market.shopRegistry.toArray().map(s => publicShop(s, market.baseMaxShopId, false)),
         products: market.productRegistry.toArray(),
       });
     }
@@ -1237,7 +1270,7 @@ export async function GET(request) {
         if (listing) rows.push({product: market.products.get(productId), listing});
       }
       rows.sort((a, b) => a.product.name.localeCompare(b.product.name));
-      return jsonResponse({shop: {...shop, custom: shop.id > market.baseMaxShopId}, rows});
+      return jsonResponse({shop: publicShop(shop, market.baseMaxShopId, true), rows});
     }
 
     if (route === 'orders') {
@@ -1302,18 +1335,27 @@ export async function POST(request) {
         ? parseIntParam(data.acceptMinutes, 'acceptance timer', 2, 10)
         : 10;
       if (acceptRaw % 2 !== 0) throw new Error('Choose an even acceptance timer between 2 and 10 minutes.');
-      if (id === 0) {
+      const isNew = id === 0;
+      const existingShop = !isNew ? market.shops.get(id) : null;
+      let passwordHash = existingShop?.passwordHash || '';
+      if (isNew) {
+        passwordHash = hashShopPassword(data.password);
         const allIds = [...market.shops.keys(), ...Object.keys(localDelta.deletedShops || {}).map(Number).filter(Number.isFinite)];
         id = allIds.length ? Math.max(...allIds) + 1 : 1;
+      } else if (!passwordHash && data.password && String(data.password).trim()) {
+        passwordHash = hashShopPassword(data.password);
       }
-      const shop = {id, node, name, owner, phone, category, acceptMinutes: acceptRaw};
+      const shop = {
+        id, node, name, owner, phone, category, acceptMinutes: acceptRaw,
+        ...(passwordHash ? {passwordHash} : {}),
+      };
       market.shopRegistry.upsert(shop);
       market.shops.set(id, shop);
       delete localDelta.deletedShops[String(id)];
       localDelta.shops[String(id)] = shop;
       await saveRemoteDelta(localDelta);
       cachedDeltaRaw = JSON.stringify(localDelta);
-      return jsonResponse({...shop, custom: id > market.baseMaxShopId});
+      return jsonResponse(publicShop(shop, market.baseMaxShopId, true));
     }
 
     if (route === 'inventory') {
@@ -1498,9 +1540,15 @@ export async function DELETE(request) {
     if (route === 'shop') {
       const data = await request.json();
       const shopId = parseIntParam(data.id ?? data.shop, 'shop', 1, MAX_ID);
-      if (!market.shops.has(shopId)) throw new Error('This shop no longer exists.');
+      const targetShop = market.shops.get(shopId);
+      if (!targetShop) throw new Error('This shop no longer exists.');
       if (shopId <= market.baseMaxShopId) {
         throw new Error('Built-in demo stores cannot be deleted. You can delete any shop you created.');
+      }
+      if (targetShop.passwordHash) {
+        if (!verifyShopPassword(data.password, targetShop.passwordHash)) {
+          return jsonResponse({error: 'Incorrect shop password. Only the creator can delete this shop.'}, 403);
+        }
       }
       market.shopRegistry.removeById(shopId);
       market.shops.delete(shopId);

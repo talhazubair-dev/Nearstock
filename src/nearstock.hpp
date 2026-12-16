@@ -28,7 +28,7 @@ struct Product {
     std::string name, category;
     std::vector<std::string> keywords;
 };
-struct Shop { int id, node; std::string name, owner, phone, category; int acceptMinutes = 10; };
+struct Shop { int id, node; std::string name, owner, phone, category; int acceptMinutes = 10; std::string passwordHash; };
 struct Listing { int product, shop; std::optional<int> quantity; int price; std::string updated; };
 struct RouteStep { int to, meters; std::string road; };
 
@@ -241,8 +241,8 @@ public:
 
     SearchResult search(int product, int start, int radius, std::size_t limit = 6) const;
     std::optional<NearestNode> nearestNode(double lat, double lng) const;
-    Shop saveShop(Shop shop);
-    void removeShop(int shopId);
+    Shop saveShop(Shop shop, const std::string& password = "");
+    void removeShop(int shopId, const std::string& password = "");
     int baseMaxShopId() const { return baseMaxShopId_; }
     Listing saveListing(int shop, int product, std::string name, std::string category,
                         std::optional<int> quantity, int price);

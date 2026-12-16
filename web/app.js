@@ -2741,9 +2741,17 @@ function openGoogleMapsModal(onSaved) {
 }
 
 function confirmDeleteShop(shop) {
+  const needsPw = Boolean(shop?.hasPassword);
   modal('Delete created shop?', `<p>Permanently remove <strong>${safe(shop.name)}</strong>, its shelf inventory, and any pending pickup orders from NearStock?</p>
-    ${modalActions('Delete shop')}`, async () => {
-    await write('shop', {id: shop.id}, 'DELETE');
+    ${needsPw
+      ? fieldInput('delete-shop-password', 'Shop password (required to delete)', '',
+          'type="password" minlength="4" maxlength="64" required autocomplete="current-password" placeholder="Enter the password set when creating this shop"')
+      : '<p style="font-size:12px;color:var(--muted)">This store was created before shop passwords were enabled.</p>'}
+    ${modalActions('Delete shop')}`, async values => {
+    await write('shop', {
+      id: shop.id,
+      ...(needsPw ? {password: String(values.get('delete-shop-password') || '')} : {}),
+    }, 'DELETE');
     forgetMyShop(shop.id);
     data = await api('bootstrap');
     return null;
@@ -2755,6 +2763,13 @@ function openShop(shop) {
   const deleteAction = shop?.custom
     ? `<button type="button" class="text-button danger" id="modal-delete-shop">${icon('Trash2')} Delete shop</button>`
     : '';
+  const passwordField = !shop
+    ? fieldInput('shop-password', 'Shop password (required later to delete this shop)', '',
+        'type="password" minlength="4" maxlength="64" required autocomplete="new-password" placeholder="Set a password (min 4 characters)"')
+    : (shop.custom && !shop.hasPassword
+        ? fieldInput('shop-password', 'Set deletion password (optional — locks this store)', '',
+            'type="password" minlength="4" maxlength="64" autocomplete="new-password" placeholder="Leave blank or set min 4 characters"')
+        : '');
   const form = modal(shop ? 'Edit shop details' : 'Register a shop',
     `${fieldInput('shop-name', 'Shop name', shop?.name, 'maxlength="100" required placeholder="e.g. Al-Noor Super Mart"')}
     ${fieldInput('shop-owner', 'Owner name', shop?.owner, 'maxlength="100" required placeholder="e.g. Muhammad Ali"')}
@@ -2762,6 +2777,7 @@ function openShop(shop) {
       ${fieldInput('shop-phone', 'Phone number', shop?.phone, 'type="tel" maxlength="32" required placeholder="0300-1234567"')}
       ${fieldInput('shop-category', 'Shop category', shop?.category, 'maxlength="100" required placeholder="e.g. Groceries"')}
     </div>
+    ${passwordField}
     ${selectField({id: 'shop-accept-minutes', label: 'Order acceptance timer (auto-restocks if unaccepted)', value: shop?.acceptMinutes ?? 10,
       choices: [[2, '2 minutes'], [4, '4 minutes'], [6, '6 minutes'], [8, '8 minutes'], [10, '10 minutes (Default)']],
       glyph: 'Clock3', required: true})}
@@ -2776,6 +2792,7 @@ function openShop(shop) {
     ${selectField({id: 'shop-location', value: shop?.node ?? '',
       choices: [['', 'Choose an area / sub-area'], ...locations()], glyph: 'MapPin', required: true, ariaLabel: 'Shop area and sub-area'})}
     ${modalActions(shop ? 'Save details' : 'Register shop', deleteAction)}`, async values => {
+      const pw = String(values.get('shop-password') || '').trim();
       const saved = await write('shop', {
         id: shop?.id ?? 0,
         node: Number(values.get('shop-location')),
@@ -2784,6 +2801,7 @@ function openShop(shop) {
         phone: values.get('shop-phone'),
         category: values.get('shop-category'),
         acceptMinutes: Number(values.get('shop-accept-minutes') || 10),
+        ...(pw ? {password: pw} : {}),
       });
       data = await api('bootstrap');
       rememberMyShop(saved.id);
