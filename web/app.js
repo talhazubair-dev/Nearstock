@@ -397,19 +397,6 @@ function renderHome(version) {
     countsByCategory.set(item.category, (countsByCategory.get(item.category) || 0) + 1);
   }
 
-  const areaNodes = new Map();
-  for (const node of data.nodes) {
-    if (node.area && !areaNodes.has(node.area)) areaNodes.set(node.area, node);
-  }
-  const shopsByArea = new Map();
-  for (const shop of data.shops) {
-    const area = locationNode(shop.node)?.area;
-    if (area) shopsByArea.set(area, (shopsByArea.get(area) || 0) + 1);
-  }
-  const visibleAreas = featuredAreas
-    .map(name => ({area: name, node: areaNodes.get(name), count: shopsByArea.get(name) || 0}))
-    .filter(entry => entry.node);
-
   const renderCategoryCards = dept => {
     const list = dept === 'all' ? categoryShortcuts : categoryShortcuts.filter(c => c.dept === dept);
     return list.map(cat => {
@@ -514,35 +501,6 @@ function renderHome(version) {
         ${renderCategoryCards(activeHomeDept)}
       </div>
     </section>
-
-    ${visibleAreas.length ? `<section class="reveal-section" aria-labelledby="areas-heading">
-      <div class="section-head">
-        <div>
-          <h2 id="areas-heading">Explore Lahore neighborhoods</h2>
-          <p>Jump straight to your area — every neighborhood has stocked local shops within 500 m.</p>
-        </div>
-        <a class="text-button" href="#buyer">All ${areaCount} areas ${icon('ArrowRight')}</a>
-      </div>
-      <div class="areas-3d-banner">
-        <div class="areas-3d-stage" id="areas-3d-stage" aria-hidden="true"></div>
-        <div class="areas-3d-hud">
-          <span class="areas-3d-pill"><span class="eyebrow-dot"></span> <span id="areas-3d-label">Live 3D Lahore Grid · Drag to orbit or hover any neighborhood</span></span>
-        </div>
-      </div>
-      <div class="areas-grid">
-        ${visibleAreas.map(({area, node, count}) => `
-          <button type="button" class="area-card" data-area-node="${node.id}" data-area-name="${safe(area)}" data-area-count="${count}">
-            <div class="area-card-inner">
-              <span class="cat-glare" aria-hidden="true"></span>
-              <div class="area-card-top">
-                <strong>${safe(area)}</strong>
-                <span class="area-badge">${count} shops</span>
-              </div>
-              <small>${icon('MapPin')} ${safe(node.name)}</small>
-            </div>
-          </button>`).join('')}
-      </div>
-    </section>` : ''}
 
     <section class="reveal-section" aria-labelledby="role-heading">
       <div class="section-head">
@@ -783,42 +741,7 @@ function renderHome(version) {
     }
   }));
 
-  const areasLabel = document.querySelector('#areas-3d-label');
-  const defaultAreasLabel = 'Live 3D Lahore Grid · Drag to orbit or hover any neighborhood';
-  const areaBtns = app.querySelectorAll('[data-area-node]');
-  areaBtns.forEach(btn => {
-    btn.addEventListener('click', () => {
-      buyer.start = Number(btn.dataset.areaNode);
-      buyer.customOrigin = null;
-      buyer.term = '';
-      buyer.product = null;
-      location.hash = '#buyer';
-    });
-    btn.addEventListener('focus', () => {
-      areas3D?.focusArea?.(btn.dataset.areaName);
-      if (areasLabel) areasLabel.textContent = `${btn.dataset.areaName} · ${btn.dataset.areaCount} live shops mapped on GPS`;
-    });
-    btn.addEventListener('blur', () => {
-      areas3D?.focusArea?.(null);
-      if (areasLabel) areasLabel.textContent = defaultAreasLabel;
-    });
-  });
-  bindInteractive3DCards(areaBtns, {
-    innerSelector: '.area-card-inner',
-    glareSelector: '.cat-glare',
-    maxX: 6.0,
-    maxY: 7.5,
-    liftPx: 3,
-    onEnter(btn) {
-      areas3D?.focusArea?.(btn.dataset.areaName);
-      if (areasLabel) areasLabel.textContent = `${btn.dataset.areaName} · ${btn.dataset.areaCount} live shops mapped on GPS`;
-    },
-    onLeave() {
-      areas3D?.focusArea?.(null);
-      if (areasLabel) areasLabel.textContent = defaultAreasLabel;
-    },
-  });
-  attachMobileScroll3D(app, '.category-card, .area-card');
+  attachMobileScroll3D(app, '.category-card');
 
   const viewport = document.querySelector('#hero-map');
   activeMap = createMap(viewport, data, {
@@ -842,10 +765,7 @@ function renderHome(version) {
   activePage3D?.dispose?.();
   activePage3D = mountNetworkRadar3D(document.querySelector('#home-radar-3d'));
   areas3D?.dispose?.();
-  areas3D = mountAreasShowcase3D(
-    document.querySelector('#areas-3d-stage'),
-    visibleAreas.map(({area, node, count}) => ({area, lat: node.lat, lng: node.lng, count})),
-  );
+  areas3D = null;
   animateHomeScroll(app);
 }
 
