@@ -769,11 +769,12 @@ function createMapLibreEngine(maplibregl, container, data, nodes, shopsByNode, o
   let lastOverlay = options;
   let spotlightNodeId = null;
   let styleReady = false;
+  let pendingFitCamera = false;
   let exitRecenterTimer = null;
   let activeMarkers = [];
   const markersByNode = new Map();
 
-  const styleUrlFor = () => `/api/map-style?mode=${satellite ? 'satellite' : (darkMode ? 'dark' : 'light')}&traffic=${trafficOn ? 1 : 0}&v=3`;
+  const styleUrlFor = () => `/api/map-style?mode=${satellite ? 'satellite' : (darkMode ? 'dark' : 'light')}&traffic=${trafficOn ? 1 : 0}&v=4`;
 
   const map = new maplibregl.Map({
     container: mapEl,
@@ -1005,7 +1006,7 @@ function createMapLibreEngine(maplibregl, container, data, nodes, shopsByNode, o
         source: 'ns-landmarks',
         minzoom: 11.5,
         paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 11.5, 4.5, 15, 6.5],
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 11.5, 4.5, 15, 6],
           'circle-color': ['get', 'color'],
           'circle-stroke-width': 2,
           'circle-stroke-color': darkLabel ? '#0b1210' : '#ffffff',
@@ -1018,17 +1019,18 @@ function createMapLibreEngine(maplibregl, container, data, nodes, shopsByNode, o
         minzoom: 11.5,
         layout: {
           'text-field': ['get', 'name'],
-          'text-font': ['Noto-Bold'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 11.5, 11, 15, 13],
-          'text-offset': [0, 1.15],
+          'text-font': ['Noto-Medium'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 11.5, 10.5, 15, 12],
+          'text-offset': [0, 1.05],
           'text-anchor': 'top',
-          'text-max-width': 12,
-          'text-optional': false,
+          'text-max-width': 11,
+          'text-padding': 1,
+          'text-optional': true,
         },
         paint: {
-          'text-color': darkLabel ? '#f1f5f9' : '#1e293b',
+          'text-color': darkLabel ? '#f1f5f9' : '#1f2937',
           'text-halo-color': darkLabel ? 'rgba(9,18,15,0.92)' : 'rgba(255,255,255,0.95)',
-          'text-halo-width': 1.8,
+          'text-halo-width': 1.6,
         },
       });
     }
@@ -1088,7 +1090,10 @@ function createMapLibreEngine(maplibregl, container, data, nodes, shopsByNode, o
 
   function paintOverlay(overlay, animateCamera = true) {
     lastOverlay = overlay;
-    if (!styleReady) return;
+    if (!styleReady) {
+      if (animateCamera) pendingFitCamera = true;
+      return;
+    }
     ensureOverlayLayers();
     clearHtmlMarkers();
 
@@ -1234,14 +1239,38 @@ function createMapLibreEngine(maplibregl, container, data, nodes, shopsByNode, o
     }
   }
 
+  function restoreOverlaysOnStyle() {
+    if (!map.isStyleLoaded()) return;
+    styleReady = true;
+    const shouldFit = pendingFitCamera;
+    pendingFitCamera = false;
+    ensureOverlayLayers();
+    paintOverlay(lastOverlay, shouldFit);
+  }
+
   map.on('style.load', () => {
     styleReady = true;
+    const shouldFit = pendingFitCamera;
+    pendingFitCamera = false;
     ensureOverlayLayers();
-    paintOverlay(lastOverlay, false);
+    paintOverlay(lastOverlay, shouldFit);
+  });
+
+  map.on('styledata', () => {
+    if (map.isStyleLoaded() && (!styleReady || !map.getSource('ns-route') || !map.getSource('ns-radius'))) {
+      restoreOverlaysOnStyle();
+    }
+  });
+
+  map.on('idle', () => {
+    if (map.isStyleLoaded() && (!styleReady || !map.getSource('ns-route') || !map.getSource('ns-radius'))) {
+      restoreOverlaysOnStyle();
+    }
   });
 
   map.on('load', () => {
     styleReady = true;
+    ensureOverlayLayers();
     paintOverlay(lastOverlay, true);
   });
 
@@ -1304,7 +1333,8 @@ function createMapLibreEngine(maplibregl, container, data, nodes, shopsByNode, o
 
   function applyStyleChange() {
     styleReady = false;
-    map.setStyle(styleUrlFor());
+    // diff: false guarantees MapLibre cleanly fires 'style.load' and never silently drops our route/radius/pin overlays!
+    map.setStyle(styleUrlFor(), {diff: false});
     emit();
   }
 
@@ -2446,7 +2476,6 @@ export function createMap(container, data, initial = {}) {
     },
     setTheme(isDark) {
       engine?.setTheme?.(isDark);
-      engine?.update?.(latestOverlay);
     },
     setDockOpen(open) {
       latestOverlay.dockOpen = Boolean(open);

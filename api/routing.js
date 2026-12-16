@@ -558,14 +558,54 @@ export async function fetchMapStyle(mode = 'light', traffic = false) {
       vt.tiles = vt.tiles.map(t => (t.includes('language=') ? t : `${t}${t.includes('?') ? '&' : '?'}language=en-GB`));
       vt.maxzoom = 16;
     }
-    // Rewrite every symbol layer to prefer English (name_en) over local script (name), matching Google Maps
+    // Rewrite every symbol layer to prefer English (name_en) and tune font sizes/padding to match Google Maps
+    // (TomTom's default 17-21px road/POI labels collide and hide surrounding location names!)
     if (Array.isArray(styleJson?.layers)) {
       for (const layer of styleJson.layers) {
-        if (layer?.type === 'symbol' && layer.layout && layer.layout['text-field'] !== undefined) {
+        if (layer?.type !== 'symbol' || !layer.layout) continue;
+        if (layer.layout['text-field'] !== undefined) {
           layer.layout['text-field'] = preferEnglishExpression(layer.layout['text-field']);
         }
-        if (layer?.id === 'POI - Micro' && typeof layer.minzoom === 'number' && layer.minzoom > 14) {
-          layer.minzoom = 14;
+        const id = String(layer.id || '');
+        if (id === 'TransitLabels - Road') {
+          layer.layout['text-font'] = ['Noto-Medium'];
+          layer.layout['text-size'] = [
+            'interpolate', ['linear'], ['zoom'],
+            10, ['match', ['get', 'category'], ['motorway', 'trunk', 'primary'], 11.5, ['secondary', 'tertiary'], 11, 10],
+            14, ['match', ['get', 'category'], ['motorway', 'trunk', 'primary'], 12.5, ['secondary', 'tertiary'], 12, 11],
+            18, ['match', ['get', 'category'], ['motorway', 'trunk', 'primary'], 14, ['secondary', 'tertiary'], 13, 12],
+          ];
+          layer.layout['text-padding'] = 1;
+          layer.layout['symbol-spacing'] = 240;
+        } else if (id === 'POI') {
+          layer.layout['text-font'] = ['Noto-Medium'];
+          layer.layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 12, 10.5, 15, 11.5, 18, 12.5];
+          layer.layout['text-padding'] = 1;
+          layer.layout['icon-padding'] = 1;
+          layer.layout['text-max-width'] = 9;
+        } else if (id === 'POI - Micro') {
+          if (typeof layer.minzoom === 'number' && layer.minzoom > 14) layer.minzoom = 14;
+          layer.layout['icon-padding'] = 1;
+        } else if (id === 'Places - Neighbourhood') {
+          layer.minzoom = 11;
+          layer.layout['text-font'] = ['Noto-Medium'];
+          layer.layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 11, 10.5, 14, 12.5, 16, 13.5];
+          layer.layout['text-letter-spacing'] = 0.04;
+          layer.layout['text-padding'] = 1;
+        } else if (id === 'Places - Village / Hamlet') {
+          layer.layout['text-font'] = ['Noto-Medium'];
+          layer.layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 10, 10.5, 15, 13];
+          layer.layout['text-padding'] = 1;
+        } else if (id === 'Places - Town') {
+          layer.layout['text-font'] = ['Noto-Medium'];
+          layer.layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 8, 12, 14, 15];
+          layer.layout['text-padding'] = 1;
+        } else if (id === 'Places - City') {
+          layer.layout['text-font'] = ['Noto-Medium'];
+          layer.layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 5, 12, 10, 16, 15, 20];
+        } else if (id === 'Places - Label point') {
+          layer.layout['text-font'] = ['Noto-Medium'];
+          layer.layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 8, 10.5, 13, 12.5];
         }
       }
     }
