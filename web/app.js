@@ -1710,7 +1710,6 @@ function renderSellerLobby() {
         <h1>Manage your store or register a new shop</h1>
         <p>Publish live shelf stock, set your own prices, and let buyers within 500 m discover your store on the map.</p>
       </div>
-      <div class="seller-3d-prism" id="seller-prism-3d" aria-hidden="true"></div>
       <div class="lobby-actions">
         <button type="button" class="primary" id="lobby-register-shop">${icon('Plus')} Register your shop</button>
         <a class="secondary" href="#buyer">${icon('Map')} Preview Buyer Map</a>
@@ -1809,7 +1808,7 @@ function renderSellerLobby() {
     renderSellerLobby();
   });
   activePage3D?.dispose?.();
-  activePage3D = mountSellerPrism3D(document.querySelector('#seller-prism-3d'));
+  activePage3D = null;
   areas3D?.dispose?.();
   // Always prioritize user's registered & newest stores first so newly added shops appear immediately in gold!
   const max3d = window.innerWidth <= 640 ? 24 : 36;
