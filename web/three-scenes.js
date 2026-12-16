@@ -113,17 +113,18 @@ export function initAmbient3D(host) {
     const linesMesh = new THREE.LineSegments(lineGeo, lineMat);
     root.add(linesMesh);
 
-    // Subtle floating translucent glass icosahedrons + gentle 3D topographic wave in deep background
-    const orbGeo = new THREE.IcosahedronGeometry(1.5, 2);
+    // Sculpted floating wireframe polyhedra + sweeping 3D topographic mesh across the full site background
+    const orbGeo = new THREE.IcosahedronGeometry(1.6, 2);
     const orbMat = new THREE.MeshBasicMaterial({
-      color: 0x0f6b56,
+      color: 0x0b5d4a,
       wireframe: true,
       transparent: true,
-      opacity: 0.10,
+      opacity: 0.17,
     });
     const accents = [
-      { pos: [-7.5, 3.6, -5.5], scale: 1.45, speed: 0.0022 },
-      { pos: [8.2, -2.8, -6.2], scale: 1.85, speed: -0.0018 },
+      { pos: [-6.6, 3.0, -5.0], scale: 1.5, speed: 0.0022 },
+      { pos: [7.4, -2.0, -5.6], scale: 1.85, speed: -0.0018 },
+      { pos: [-0.8, 4.4, -6.8], scale: 1.35, speed: 0.0016 },
     ].map(cfg => {
       const m = new THREE.Mesh(orbGeo, orbMat);
       m.position.set(...cfg.pos);
@@ -133,39 +134,39 @@ export function initAmbient3D(host) {
       return m;
     });
 
-    const waveGeo = new THREE.PlaneGeometry(34, 18, isMobile ? 16 : 26, isMobile ? 8 : 12);
+    const waveGeo = new THREE.PlaneGeometry(38, 24, isMobile ? 18 : 30, isMobile ? 10 : 16);
     const waveMat = new THREE.MeshBasicMaterial({
-      color: 0x0f6b56,
+      color: 0x0b5d4a,
       wireframe: true,
       transparent: true,
-      opacity: 0.075,
+      opacity: 0.145,
       depthWrite: false,
     });
     const waveMesh = new THREE.Mesh(waveGeo, waveMat);
-    waveMesh.rotation.x = -Math.PI * 0.36;
-    waveMesh.position.set(0, -4.8, -6.5);
+    waveMesh.rotation.x = -Math.PI * 0.34;
+    waveMesh.position.set(0, -3.5, -5.4);
     root.add(waveMesh);
     const waveBaseY = Float32Array.from(waveGeo.attributes.position.array);
 
     applyTheme = dark => {
       if (dark) {
         pointMat.color.setHex(0x34d399);
-        pointMat.opacity = 0.72;
+        pointMat.opacity = 0.78;
         lineMat.color.setHex(0x10b981);
-        lineMat.opacity = 0.24;
+        lineMat.opacity = 0.28;
         orbMat.color.setHex(0x34d399);
-        orbMat.opacity = 0.13;
+        orbMat.opacity = 0.18;
         waveMat.color.setHex(0x34d399);
-        waveMat.opacity = 0.10;
+        waveMat.opacity = 0.16;
       } else {
-        pointMat.color.setHex(0x0f6b56);
-        pointMat.opacity = 0.52;
-        lineMat.color.setHex(0x0f6b56);
-        lineMat.opacity = 0.18;
-        orbMat.color.setHex(0x0f6b56);
-        orbMat.opacity = 0.095;
-        waveMat.color.setHex(0x0f6b56);
-        waveMat.opacity = 0.07;
+        pointMat.color.setHex(0x0b5d4a);
+        pointMat.opacity = 0.62;
+        lineMat.color.setHex(0x0b5d4a);
+        lineMat.opacity = 0.25;
+        orbMat.color.setHex(0x0b5d4a);
+        orbMat.opacity = 0.17;
+        waveMat.color.setHex(0x0b5d4a);
+        waveMat.opacity = 0.145;
       }
     };
     applyTheme(isDark());
