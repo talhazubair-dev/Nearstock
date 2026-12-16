@@ -281,10 +281,11 @@ export function initAmbient3D(host) {
 // ---------- 2. Home Interactive 3D Lahore Network Radar & Route Arcs ----------
 
 export function mountNetworkRadar3D(container) {
-  if (!container || prefersReducedMotion()) return { dispose() {} };
+  if (!container || prefersReducedMotion()) return { setTheme() {}, dispose() {} };
 
   let disposed = false;
   let cleanup = null;
+  let applyTheme = () => {};
 
   loadThree().then(THREE => {
     if (!THREE || disposed || !container.isConnected) return;
@@ -321,8 +322,8 @@ export function mountNetworkRadar3D(container) {
     scene.add(stage);
 
     // 3D City topographic street grid plane
-    const grid = new THREE.GridHelper(11, 18, 0x0f6b56, 0x10b981);
-    grid.material.opacity = isDark() ? 0.24 : 0.16;
+    const grid = new THREE.GridHelper(11, 18, 0x0b5d4a, 0x10b981);
+    grid.material.opacity = isDark() ? 0.24 : 0.22;
     grid.material.transparent = true;
     stage.add(grid);
 
@@ -422,6 +423,25 @@ export function mountNetworkRadar3D(container) {
       }
     });
 
+    applyTheme = dark => {
+      grid.material.opacity = dark ? 0.24 : 0.20;
+      dotMat.color.setHex(dark ? 0xfef08a : 0xc27b14);
+      pulseMat.color.setHex(dark ? 0x34d399 : 0x0b5d4a);
+      pinMat.color.setHex(dark ? 0x10b981 : 0x0b5d4a);
+      pinMat.emissive.setHex(dark ? 0x0f6b56 : 0x064e3b);
+      pinMat.emissiveIntensity = dark ? 0.6 : 0.25;
+      stemMat.color.setHex(dark ? 0x34d399 : 0x0b5d4a);
+      rings.forEach((r, i) => {
+        r.material.color.setHex(dark ? 0x10b981 : 0x0b5d4a);
+        r.material.opacity = (dark ? 0.32 : 0.26) - i * 0.07;
+      });
+      arcMats.forEach((m, idx) => {
+        m.color.setHex(dark ? (idx < 3 ? 0x34d399 : 0x0f6b56) : (idx < 3 ? 0x0b5d4a : 0x4b8f7d));
+        m.opacity = dark ? (idx < 3 ? 0.72 : 0.35) : (idx < 3 ? 0.65 : 0.34);
+      });
+    };
+    applyTheme(isDark());
+
     // Interactive pointer tilt inside showcase card
     let tiltX = 0, tiltY = 0;
     const onPointer = e => {
@@ -502,6 +522,7 @@ export function mountNetworkRadar3D(container) {
   });
 
   return {
+    setTheme(dark) { applyTheme(Boolean(dark)); },
     dispose() { disposed = true; cleanup?.(); },
   };
 }
@@ -509,10 +530,11 @@ export function mountNetworkRadar3D(container) {
 // ---------- 3. Seller Hub 3D Translucent Glass Prism Accent ----------
 
 export function mountSellerPrism3D(container) {
-  if (!container || prefersReducedMotion()) return { dispose() {} };
+  if (!container || prefersReducedMotion()) return { setTheme() {}, dispose() {} };
 
   let disposed = false;
   let cleanup = null;
+  let applyTheme = () => {};
 
   loadThree().then(THREE => {
     if (!THREE || disposed || !container.isConnected) return;
@@ -570,6 +592,15 @@ export function mountSellerPrism3D(container) {
     const core = new THREE.Mesh(coreGeo, coreMat);
     group.add(core);
 
+    applyTheme = dark => {
+      edgesMat.color.setHex(dark ? 0x34d399 : 0x0b5d4a);
+      edgesMat.opacity = dark ? 0.65 : 0.55;
+      coreMat.color.setHex(dark ? 0x10b981 : 0x0b5d4a);
+      coreMat.emissive.setHex(dark ? 0x0a3d31 : 0x064e3b);
+      coreMat.emissiveIntensity = dark ? 0.52 : 0.24;
+    };
+    applyTheme(isDark());
+
     let inView = true;
     const io = new IntersectionObserver(entries => {
       inView = Boolean(entries[0]?.isIntersecting);
@@ -600,6 +631,7 @@ export function mountSellerPrism3D(container) {
   });
 
   return {
+    setTheme(dark) { applyTheme(Boolean(dark)); },
     dispose() { disposed = true; cleanup?.(); },
   };
 }
@@ -1196,12 +1228,13 @@ export function mountWelcomeShowcase3D(container) {
 
 export function mountAreasShowcase3D(container, areas = []) {
   if (!container || !areas.length || prefersReducedMotion()) {
-    return { focusArea() {}, dispose() {} };
+    return { focusArea() {}, setTheme() {}, dispose() {} };
   }
 
   let disposed = false;
   let cleanup = null;
   let focusedName = null;
+  let applyTheme = () => {};
 
   loadThree().then(THREE => {
     if (!THREE || disposed || !container.isConnected) return;
@@ -1238,7 +1271,8 @@ export function mountAreasShowcase3D(container, areas = []) {
     camera.position.set(0, camCfg.y, camCfg.z);
     camera.lookAt(0, 0.15, 0);
 
-    scene.add(new THREE.AmbientLight(0xdff7e8, 0.95));
+    const ambLight = new THREE.AmbientLight(0xdff7e8, 0.95);
+    scene.add(ambLight);
     const dirLight = new THREE.DirectionalLight(0x34d399, 2.3);
     dirLight.position.set(5, 10, 6);
     scene.add(dirLight);
@@ -1254,31 +1288,38 @@ export function mountAreasShowcase3D(container, areas = []) {
     // Illuminated 3D Lahore topographic architectural plinth + double-bevel glass plate
     const plateGeo = new THREE.BoxGeometry(11.8, 0.16, 7.0);
     const plateMat = new THREE.MeshPhysicalMaterial({
-      color: isDark() ? 0x062019 : 0x093127,
+      color: 0x062019,
       emissive: 0x041812,
-      emissiveIntensity: 0.6,
-      roughness: 0.28,
-      metalness: 0.35,
+      emissiveIntensity: 0.55,
+      roughness: 0.26,
+      metalness: 0.28,
       clearcoat: 0.85,
       transparent: true,
-      opacity: isDark() ? 0.78 : 0.92,
+      opacity: 0.80,
     });
     const plate = new THREE.Mesh(plateGeo, plateMat);
     plate.position.y = -0.09;
     stage.add(plate);
 
     const borderGeo = new THREE.EdgesGeometry(plateGeo);
-    const borderMat = new THREE.LineBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.65 });
+    const borderMat = new THREE.LineBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.62 });
     const border = new THREE.LineSegments(borderGeo, borderMat);
     border.position.y = -0.09;
     stage.add(border);
 
-    const grid = new THREE.GridHelper(11.4, 18, 0x10b981, 0x0d4a3a);
-    grid.scale.z = 6.6 / 11.4;
-    grid.position.y = 0.005;
-    grid.material.transparent = true;
-    grid.material.opacity = 0.44;
-    stage.add(grid);
+    const gridDark = new THREE.GridHelper(11.4, 18, 0x10b981, 0x0d4a3a);
+    gridDark.scale.z = 6.6 / 11.4;
+    gridDark.position.y = 0.005;
+    gridDark.material.transparent = true;
+    gridDark.material.opacity = 0.44;
+    stage.add(gridDark);
+
+    const gridLight = new THREE.GridHelper(11.4, 18, 0x0b5d4a, 0x9bc7b8);
+    gridLight.scale.z = 6.6 / 11.4;
+    gridLight.position.y = 0.005;
+    gridLight.material.transparent = true;
+    gridLight.material.opacity = 0.42;
+    stage.add(gridLight);
 
     // Subtle sweeping central sonar wave across the 3D map plate
     const sonarGeo = new THREE.RingGeometry(0.4, 0.48, 64);
@@ -1529,8 +1570,77 @@ export function mountAreasShowcase3D(container, areas = []) {
 
     const emeraldCol = new THREE.Color(0x34d399);
     const emeraldEm = new THREE.Color(0x0f6b56);
-    const goldCol = new THREE.Color(0xfbbf24);
-    const goldEm = new THREE.Color(0xd97706);
+    const goldCol = new THREE.Color(0xe8b968);
+    const goldEm = new THREE.Color(0xc27b14);
+    let darkThemeActive = isDark();
+
+    applyTheme = dark => {
+      darkThemeActive = Boolean(dark);
+      if (darkThemeActive) {
+        ambLight.color.setHex(0xdff7e8);
+        ambLight.intensity = 0.95;
+        dirLight.color.setHex(0x34d399);
+        dirLight.intensity = 2.3;
+        goldLight.intensity = 2.0;
+        plateMat.color.setHex(0x062019);
+        plateMat.emissive.setHex(0x041812);
+        plateMat.emissiveIntensity = 0.55;
+        plateMat.metalness = 0.32;
+        plateMat.opacity = 0.80;
+        borderMat.color.setHex(0x34d399);
+        borderMat.opacity = 0.60;
+        gridDark.visible = true;
+        gridLight.visible = false;
+        sonarMat.color.setHex(0x34d399);
+        moteMat.color.setHex(0xa7f3d0);
+        moteMat.opacity = 0.58;
+        pulseMat.color.setHex(0xfef08a);
+        arcMat.color.setHex(0x34d399);
+        arcMat.opacity = 0.44;
+        focusRingMat.color.setHex(0xe8b968);
+        emeraldCol.setHex(0x34d399);
+        emeraldEm.setHex(0x0f6b56);
+        goldCol.setHex(0xe8b968);
+        goldEm.setHex(0xc27b14);
+      } else {
+        ambLight.color.setHex(0xffffff);
+        ambLight.intensity = 1.45;
+        dirLight.color.setHex(0xffffff);
+        dirLight.intensity = 1.65;
+        goldLight.intensity = 1.1;
+        plateMat.color.setHex(0xedf6f1);
+        plateMat.emissive.setHex(0xd9ece3);
+        plateMat.emissiveIntensity = 0.22;
+        plateMat.metalness = 0.06;
+        plateMat.opacity = 0.92;
+        borderMat.color.setHex(0x0b5d4a);
+        borderMat.opacity = 0.48;
+        gridDark.visible = false;
+        gridLight.visible = true;
+        sonarMat.color.setHex(0x0b5d4a);
+        moteMat.color.setHex(0x0b5d4a);
+        moteMat.opacity = 0.30;
+        pulseMat.color.setHex(0xd97706);
+        arcMat.color.setHex(0x0f766e);
+        arcMat.opacity = 0.46;
+        focusRingMat.color.setHex(0xc27b14);
+        emeraldCol.setHex(0x0b5d4a);
+        emeraldEm.setHex(0x064e3b);
+        goldCol.setHex(0xd98a1c);
+        goldEm.setHex(0x9a5808);
+      }
+      for (const b of beacons) {
+        const isGold = b.featured || (focusedName && b.area === focusedName);
+        b.gemMat.color.copy(isGold ? goldCol : emeraldCol);
+        b.gemMat.emissive.copy(isGold ? goldEm : emeraldEm);
+        b.gemMat.emissiveIntensity = darkThemeActive ? (isGold ? 0.9 : 0.72) : (isGold ? 0.34 : 0.26);
+        b.stemMat.color.copy(isGold ? goldCol : emeraldCol);
+        b.stemMat.opacity = darkThemeActive ? (isGold ? 0.92 : 0.76) : (isGold ? 0.90 : 0.78);
+        b.haloMat.color.copy(isGold ? goldCol : emeraldCol);
+        b.cRingMat.color.copy(isGold ? goldCol : emeraldCol);
+      }
+    };
+    applyTheme(isDark());
 
     let rafId = 0;
     function animate(now) {
@@ -1616,6 +1726,7 @@ export function mountAreasShowcase3D(container, areas = []) {
 
   return {
     focusArea(name) { focusedName = name || null; },
+    setTheme(dark) { applyTheme(Boolean(dark)); },
     dispose() { disposed = true; cleanup?.(); },
   };
 }

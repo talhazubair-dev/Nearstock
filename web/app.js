@@ -188,6 +188,8 @@ function toggleTheme() {
   if (tc) tc.setAttribute('content', nextDark ? '#06110e' : '#f4f2ec');
   activeMap?.setTheme?.(nextDark);
   ambient3D?.setTheme?.(nextDark);
+  activePage3D?.setTheme?.(nextDark);
+  areas3D?.setTheme?.(nextDark);
 }
 
 function selectOptions(choices, value) {

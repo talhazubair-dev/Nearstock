@@ -122,11 +122,14 @@ svg:not(.leaflet-zoom-animated){width:18px;height:18px;display:block;flex:none}
 .radar-3d-copy p{font-size:13.5px;line-height:1.58;color:var(--muted)}
 .radar-3d-stage{
   height:235px;width:100%;border-radius:16px;overflow:hidden;cursor:grab;
-  background:radial-gradient(circle at 50% 55%,rgba(16,185,129,0.14),rgba(13,43,34,0.04) 72%,transparent);
-  border:1px solid var(--line);
+  background:radial-gradient(circle at 50% 45%,rgba(255,255,255,0.92),rgba(232,243,237,0.88) 72%,rgba(224,236,230,0.92));
+  border:1px solid rgba(11,93,74,0.14);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,0.9);
 }
 [data-theme="dark"] .radar-3d-stage{
-  background:radial-gradient(circle at 50% 55%,rgba(16,185,129,0.18),rgba(6,16,13,0.45) 75%);
+  background:radial-gradient(circle at 50% 55%,rgba(16,185,129,0.16),rgba(6,17,14,0.72) 75%);
+  border-color:rgba(110,231,183,0.16);
+  box-shadow:inset 0 1px 0 rgba(167,243,208,0.10);
 }
 .seller-3d-prism{
   width:150px;height:150px;flex:none;pointer-events:none;
@@ -680,11 +683,18 @@ html.entry-gate-pending body>:not(#role-gate){opacity:0!important;pointer-events
   border-color:var(--green);background:var(--green-soft);color:var(--green);transform:translateY(-1px);
 }
 
-/* Popular Lahore Neighborhoods 3D GPS Stage + Grid */
+/* Popular Lahore Neighborhoods & Store Network 3D GPS Stage + Grid */
 .areas-3d-banner{
   position:relative;margin-bottom:14px;border-radius:20px;overflow:hidden;
-  background:radial-gradient(ellipse at 50% 35%,rgba(11,54,43,0.94) 0%,rgba(6,22,18,0.98) 78%);
-  border:1px solid rgba(52,211,153,0.24);
+  background:
+    radial-gradient(ellipse at 50% 22%,rgba(255,255,255,0.96) 0%,rgba(236,245,240,0.94) 56%,rgba(224,237,231,0.95) 100%);
+  border:1px solid rgba(11,93,74,0.15);
+  box-shadow:var(--glass-highlight),var(--shadow-sm);
+  transition:background .3s var(--ease-out),border-color .3s var(--ease-out);
+}
+[data-theme="dark"] .areas-3d-banner{
+  background:radial-gradient(ellipse at 50% 35%,rgba(12,42,33,0.92) 0%,rgba(6,17,14,0.96) 78%);
+  border-color:rgba(110,231,183,0.22);
   box-shadow:var(--glass-highlight),var(--shadow-md);
 }
 .areas-3d-stage{
@@ -698,12 +708,19 @@ html.entry-gate-pending body>:not(#role-gate){opacity:0!important;pointer-events
 .areas-3d-pill{
   display:inline-flex;align-items:center;gap:7px;max-width:100%;
   padding:5px 12px;border-radius:999px;
-  background:rgba(6,24,19,0.74);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
-  border:1px solid rgba(52,211,153,0.3);
-  color:#d1fae5;font-size:11px;font-weight:700;letter-spacing:0.01em;
+  background:rgba(255,255,255,0.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border:1px solid rgba(11,93,74,0.18);
+  box-shadow:0 4px 14px rgba(8,41,33,0.08);
+  color:var(--ink);font-size:11px;font-weight:700;letter-spacing:0.01em;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
-.areas-3d-pill .eyebrow-dot{background:#34d399;flex:none}
+[data-theme="dark"] .areas-3d-pill{
+  background:rgba(6,20,16,0.78);
+  border-color:rgba(110,231,183,0.28);
+  box-shadow:0 6px 18px rgba(0,0,0,0.32);
+  color:#d1fae5;
+}
+.areas-3d-pill .eyebrow-dot{background:var(--green);flex:none}
 .areas-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .area-card{
   display:flex;flex-direction:column;padding:0;background:transparent;border:0;box-shadow:none;text-align:left;
