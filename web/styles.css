@@ -755,7 +755,7 @@ html.entry-gate-pending body>:not(#role-gate){opacity:0!important;pointer-events
 .area-card small svg{width:13px;height:13px;color:var(--green);flex:none}
 
 /* Role Cards */
-.roles-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.roles-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:stretch}
 .role-card{
   position:relative;display:flex;align-items:flex-start;gap:16px;padding:24px;border-radius:20px;
   background:var(--glass);backdrop-filter:blur(18px);

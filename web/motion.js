@@ -116,63 +116,74 @@ export function animateHomeScroll(root) {
   // 2. Scroll-triggered Metrics Strip + live number count-ups
   const metrics = root.querySelectorAll('.metric-card');
   if (metrics.length && window.ScrollTrigger) {
-    g.from(metrics, {
-      y: 30, opacity: 0, scale: 0.96, duration: 0.58, stagger: 0.08, ease: 'power3.out',
-      clearProps: 'transform,opacity',
-      scrollTrigger: {
-        trigger: root.querySelector('.metrics-strip'),
-        start: 'top 88%',
-        once: true,
-        onEnter: () => root.querySelectorAll('.metric-value[data-count]').forEach(animateCounter),
-      },
-    });
+    g.fromTo(metrics,
+      {y: 22, opacity: 0, scale: 0.97},
+      {
+        y: 0, opacity: 1, scale: 1, duration: 0.52, stagger: 0.06, ease: 'power3.out',
+        overwrite: 'auto', clearProps: 'transform,opacity',
+        scrollTrigger: {
+          trigger: root.querySelector('.metrics-strip'),
+          start: 'top 94%',
+          once: true,
+          onEnter: () => root.querySelectorAll('.metric-value[data-count]').forEach(animateCounter),
+        },
+      });
   }
 
   // 3. Scroll-triggered section headers
   root.querySelectorAll('.reveal-section').forEach(section => {
     const head = section.querySelector('.section-head');
     if (head && window.ScrollTrigger) {
-      g.from(head, {
-        y: 20, opacity: 0, duration: 0.48, ease: 'power3.out', clearProps: 'transform,opacity',
-        scrollTrigger: {trigger: section, start: 'top 96%', once: true},
-      });
+      g.fromTo(head,
+        {y: 16, opacity: 0},
+        {
+          y: 0, opacity: 1, duration: 0.44, ease: 'power3.out',
+          overwrite: 'auto', clearProps: 'transform,opacity',
+          scrollTrigger: {trigger: section, start: 'top 96%', once: true},
+        });
     }
   });
 
-  // 4. Scroll-triggered Category & Neighborhood Cards batch wave
+  // 4. Scroll-triggered Category Cards batch wave
   const cats = root.querySelectorAll('.category-card, .area-card');
   if (cats.length && window.ScrollTrigger) {
-    g.set(cats, {y: 18, opacity: 0});
+    g.set(cats, {y: 16, opacity: 0});
     window.ScrollTrigger.batch(cats, {
       start: 'top 98%',
       once: true,
       onEnter: batch => g.to(batch, {
-        y: 0, opacity: 1, duration: 0.44, stagger: 0.04, ease: 'power3.out', clearProps: 'transform,opacity',
+        y: 0, opacity: 1, duration: 0.42, stagger: 0.04, ease: 'power3.out',
+        overwrite: 'auto', clearProps: 'transform,opacity',
       }),
       onEnterBack: batch => g.to(batch, {
-        y: 0, opacity: 1, duration: 0.35, clearProps: 'transform,opacity',
+        y: 0, opacity: 1, duration: 0.34, overwrite: 'auto', clearProps: 'transform,opacity',
       }),
     });
     setTimeout(() => window.ScrollTrigger?.refresh(), 420);
   }
 
-  // 5. Scroll-triggered Role Bento Cards + subtle 3D glass tilt
+  // 5. Scroll-triggered Role Bento Cards (no conflicting quickTo tilt so cards never freeze offset)
   const roles = root.querySelectorAll('.role-card');
   if (roles.length && window.ScrollTrigger) {
-    g.from(roles, {
-      y: 30, opacity: 0, duration: 0.62, stagger: 0.12, ease: 'power3.out', clearProps: 'transform,opacity',
-      scrollTrigger: {trigger: root.querySelector('.roles-grid'), start: 'top 86%', once: true},
-    });
-    bindSubtleTilt(roles);
+    g.fromTo(roles,
+      {y: 22, opacity: 0},
+      {
+        y: 0, opacity: 1, duration: 0.5, stagger: 0.08, ease: 'power3.out',
+        overwrite: 'auto', clearProps: 'transform,opacity',
+        scrollTrigger: {trigger: root.querySelector('.roles-grid'), start: 'top 94%', once: true},
+      });
   }
 
   // 6. Scroll-triggered How-It-Works 3-Step Strip
   const steps = root.querySelectorAll('.step-card');
   if (steps.length && window.ScrollTrigger) {
-    g.from(steps, {
-      y: 28, opacity: 0, duration: 0.58, stagger: 0.11, ease: 'power3.out', clearProps: 'transform,opacity',
-      scrollTrigger: {trigger: root.querySelector('.steps-grid'), start: 'top 88%', once: true},
-    });
+    g.fromTo(steps,
+      {y: 22, opacity: 0},
+      {
+        y: 0, opacity: 1, duration: 0.5, stagger: 0.08, ease: 'power3.out',
+        overwrite: 'auto', clearProps: 'transform,opacity',
+        scrollTrigger: {trigger: root.querySelector('.steps-grid'), start: 'top 94%', once: true},
+      });
   }
 
   if (window.ScrollTrigger) window.ScrollTrigger.refresh();
@@ -208,12 +219,13 @@ export function animateSellerScroll(root) {
   // 2. KPI Bento Strip + animated number count-ups + radial stock health ring
   const kpis = root.querySelectorAll('.seller-kpi');
   if (kpis.length) {
-    g.from(kpis, {
-      y: 24, opacity: 0, scale: 0.96, duration: 0.52, stagger: 0.07, delay: 0.08, ease: 'power3.out',
-      clearProps: 'transform,opacity',
-    });
+    g.fromTo(kpis,
+      {y: 20, opacity: 0, scale: 0.97},
+      {
+        y: 0, opacity: 1, scale: 1, duration: 0.48, stagger: 0.06, delay: 0.06, ease: 'power3.out',
+        overwrite: 'auto', clearProps: 'transform,opacity',
+      });
     root.querySelectorAll('.kpi-num[data-count]').forEach(animateCounter);
-    bindSubtleTilt(kpis);
   }
 
   const ring = root.querySelector('.health-ring-fill');
