@@ -257,12 +257,27 @@ int main(int argc, char* argv[]) {
         server.Get("/api/inventory", handler([&](const auto& req) {
             market.expireStaleOrders();
             const int id = queryInt(req, "shop", "shop", 1, 1000000);
+            if (!market.verifyShopAccess(id, req.get_header_value("X-Shop-Password"))) {
+                throw std::invalid_argument("Incorrect or missing shop password. Enter the store password to manage this shop.");
+            }
             json rows = json::array();
             for (const auto& listing : market.inventory(id)) {
                 rows.push_back({{"product", toJson(market.products().at(listing.product))},
                                 {"listing", toJson(listing)}});
             }
             return json{{"shop", toJson(market.shops().at(id), true)}, {"rows", rows}};
+        }));
+
+        server.Post("/api/shop-auth", handler([&](const auto& req) {
+            const auto data = body(req);
+            const int id = data.contains("shop")
+                ? bodyInt(data.at("shop"), "shop", 1, 1000000)
+                : bodyInt(data.at("id"), "shop", 1, 1000000);
+            if (!market.shops().count(id)) throw std::invalid_argument("This shop no longer exists.");
+            if (!market.verifyShopAccess(id, data.value("password", ""))) {
+                throw std::invalid_argument("Incorrect shop password. Please try again.");
+            }
+            return json{{"verified", true}};
         }));
 
         server.Post("/api/shop", handler([&](const auto& req) {
@@ -273,14 +288,18 @@ int main(int argc, char* argv[]) {
                       bodyInt(data.at("node"), "location", 0, 1000000), data.at("name").template get<std::string>(),
                       data.at("owner").template get<std::string>(), data.at("phone").template get<std::string>(),
                       data.at("category").template get<std::string>(), acceptMinutes};
-            return toJson(market.saveShop(std::move(shop), data.value("password", "")), true);
+            return toJson(market.saveShop(std::move(shop), data.value("password", ""), req.get_header_value("X-Shop-Password")), true);
         }));
 
         server.Post("/api/inventory", handler([&](const auto& req) {
             const auto data = body(req);
+            const int shopId = bodyInt(data.at("shop"), "shop", 1, 1000000);
+            if (!market.verifyShopAccess(shopId, req.get_header_value("X-Shop-Password"))) {
+                throw std::invalid_argument("Incorrect or missing shop password. Enter the store password to manage this shop.");
+            }
             std::optional<int> quantity;
             if (!data.at("quantity").is_null()) quantity = bodyInt(data.at("quantity"), "quantity", 0, 1000000);
-            return toJson(market.saveListing(bodyInt(data.at("shop"), "shop", 1, 1000000),
+            return toJson(market.saveListing(shopId,
                 bodyInt(data.at("product"), "product", 0, 1000000), data.value("name", ""),
                 data.value("category", ""), quantity, bodyInt(data.at("price"), "price", 0, 100000000)));
         }));
@@ -296,7 +315,11 @@ int main(int argc, char* argv[]) {
 
         server.Delete("/api/inventory", handler([&](const auto& req) {
             const auto data = body(req);
-            market.removeListing(bodyInt(data.at("shop"), "shop", 1, 1000000),
+            const int shopId = bodyInt(data.at("shop"), "shop", 1, 1000000);
+            if (!market.verifyShopAccess(shopId, req.get_header_value("X-Shop-Password"))) {
+                throw std::invalid_argument("Incorrect or missing shop password. Enter the store password to manage this shop.");
+            }
+            market.removeListing(shopId,
                                  bodyInt(data.at("product"), "product", 1, 1000000));
             return json{{"removed", true}};
         }));

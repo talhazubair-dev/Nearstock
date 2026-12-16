@@ -742,16 +742,45 @@ bool verifyShopPassword(const std::string& raw, const std::string& stored) {
     return diff == 0;
 }
 
-Shop Market::saveShop(Shop shop, const std::string& password) {
+std::string normalizePhoneDigits(const std::string& raw) {
+    std::string digits;
+    for (unsigned char c : raw) {
+        if (std::isdigit(c)) digits.push_back(static_cast<char>(c));
+    }
+    if (digits.rfind("0092", 0) == 0) digits = "0" + digits.substr(4);
+    else if (digits.rfind("92", 0) == 0 && digits.size() >= 11) digits = "0" + digits.substr(2);
+    return digits;
+}
+
+bool Market::verifyShopAccess(int shopId, const std::string& password) const {
+    const auto it = state_.shops.find(shopId);
+    if (it == state_.shops.end()) return false;
+    if (it->second.passwordHash.empty()) return true;
+    return verifyShopPassword(password, it->second.passwordHash);
+}
+
+Shop Market::saveShop(Shop shop, const std::string& password, const std::string& authPassword) {
     shop.name = fieldText(std::move(shop.name), "shop name");
     shop.owner = fieldText(std::move(shop.owner), "owner name");
     shop.phone = fieldText(std::move(shop.phone), "phone number", 32);
     shop.category = fieldText(std::move(shop.category), "shop category");
-    if (std::count_if(shop.phone.begin(), shop.phone.end(), [](unsigned char c) { return std::isdigit(c); }) < 7 ||
+    const std::string normName = normalized(shop.name);
+    const std::string normPhone = normalizePhoneDigits(shop.phone);
+    if (normPhone.size() < 7 ||
         std::any_of(shop.phone.begin(), shop.phone.end(), [](unsigned char c) {
             return !std::isdigit(c) && c != '+' && c != '-' && c != '(' && c != ')' && c != ' ';
         })) {
         throw std::invalid_argument("Enter a valid phone number.");
+    }
+    for (const auto& [existingId, existing] : state_.shops) {
+        if (shop.id > 0 && existingId == shop.id) continue;
+        if (normalized(existing.name) == normName) {
+            throw std::invalid_argument("A store with this name already exists. Please choose a different shop name.");
+        }
+        const std::string existingPhone = normalizePhoneDigits(existing.phone);
+        if (!existingPhone.empty() && existingPhone == normPhone) {
+            throw std::invalid_argument("A store with this contact number already exists. Please use a different phone number.");
+        }
     }
     if (!nodes_.count(shop.node) || !nodes_.at(shop.node).selectable) {
         throw std::invalid_argument("Choose a location on the neighborhood map.");
@@ -761,6 +790,9 @@ Shop Market::saveShop(Shop shop, const std::string& password) {
     }
     const bool isNew = (shop.id == 0);
     if (!isNew && !state_.shops.count(shop.id)) throw std::invalid_argument("Shop not found.");
+    if (!isNew && !verifyShopAccess(shop.id, authPassword)) {
+        throw std::invalid_argument("Incorrect or missing shop password. Enter the store password to manage this shop.");
+    }
     if (isNew) {
         if (password.size() < 4 || password.size() > 64) {
             throw std::invalid_argument("Set a shop password between 4 and 64 characters.");

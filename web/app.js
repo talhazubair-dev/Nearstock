@@ -166,8 +166,21 @@ async function api(path, options) {
   return output;
 }
 
-const write = (path, value, method = 'POST') =>
-  api(path, {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(value)});
+const unlockedShopPasswords = new Map();
+
+function sellerAuthHeaders(shopId) {
+  const pw = unlockedShopPasswords.get(Number(shopId));
+  return pw ? {'X-Shop-Password': pw} : {};
+}
+
+const write = (path, value, method = 'POST') => {
+  const shopId = Number(value?.shop ?? (path === 'shop' ? value?.id : null) ?? seller.shop);
+  return api(path, {
+    method,
+    headers: {'Content-Type': 'application/json', ...sellerAuthHeaders(shopId)},
+    body: JSON.stringify(value),
+  });
+};
 const query = (path, variables) => path + '?' + new URLSearchParams(variables);
 
 function notify(message) {
@@ -1703,7 +1716,7 @@ function renderSellerLobby() {
           <p class="store-dir-loc">${icon('MapPin')} ${safe(node ? `${node.name}, ${node.area}` : 'Lahore')}</p>
         </div>
         <div class="store-dir-foot">
-          <span>Manage inventory</span>
+          <span>${shop.hasPassword && !unlockedShopPasswords.has(shop.id) ? `${icon('Lock')} Unlock &amp; manage` : 'Manage inventory'}</span>
           ${icon('ArrowRight')}
         </div>
       </div>
@@ -1782,10 +1795,7 @@ function renderSellerLobby() {
   storeBtns.forEach(btn => {
     btn.addEventListener('click', () => {
       const id = Number(btn.dataset.openShop);
-      seller.query = '';
-      seller.status = '';
-      seller.category = '';
-      loadSeller(id, navigation);
+      enterSellerShop(id, navigation);
     });
   });
   bindInteractive3DCards(storeBtns, {
@@ -2104,10 +2114,10 @@ function renderSeller(skipHeroAnim = false) {
   document.querySelector('#select-shop').addEventListener('change', event => {
     const selection = Number(event.target.value);
     if (!selection) return;
-    seller.query = '';
-    seller.status = '';
-    seller.category = '';
-    loadSeller(selection, navigation);
+    enterSellerShop(selection, navigation, () => {
+      const sel = document.querySelector('#select-shop');
+      if (sel && seller.shop) sel.value = String(seller.shop);
+    });
   });
   if (!shop) return;
 
@@ -2250,13 +2260,53 @@ function renderSeller(skipHeroAnim = false) {
   if (!skipHeroAnim) animateSellerScroll(app);
 }
 
+function openShopUnlockModal(shop, version, onCancel = null) {
+  let unlocked = false;
+  modal(`Unlock ${safe(shop.name)}`, `<p>Enter the shop password set by the owner to manage inventory, prices, and pickup orders for <strong>${safe(shop.name)}</strong>.</p>
+    ${fieldInput('unlock-shop-password', 'Shop password', '',
+      'type="password" minlength="4" maxlength="64" required autocomplete="current-password" placeholder="Enter shop password"')}
+    ${modalActions('Unlock store')}`, async values => {
+    const pw = String(values.get('unlock-shop-password') || '');
+    await api('shop-auth', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({shop: shop.id, password: pw}),
+    });
+    unlocked = true;
+    unlockedShopPasswords.set(shop.id, pw);
+    seller.query = '';
+    seller.status = '';
+    seller.category = '';
+    return shop.id;
+  }, `${shop.name} unlocked.`);
+
+  const onClose = () => {
+    dialog.removeEventListener('close', onClose);
+    if (!unlocked) onCancel?.();
+  };
+  dialog.addEventListener('close', onClose);
+}
+
+function enterSellerShop(id, version, onCancel = null) {
+  const shop = data.shops.find(s => s.id === Number(id));
+  if (shop?.hasPassword && !unlockedShopPasswords.has(shop.id)) {
+    openShopUnlockModal(shop, version, onCancel);
+    return;
+  }
+  seller.query = '';
+  seller.status = '';
+  seller.category = '';
+  loadSeller(Number(id), version);
+}
+
 async function loadSeller(id, version, silent = false) {
   const request = ++seller.revision;
   try {
+    const headers = id ? sellerAuthHeaders(id) : {};
     const [details, ordersRes] = id
       ? await Promise.all([
-          api(query('inventory', {shop: id})),
-          api(query('orders', {shop: id})).catch(() => ({orders: []})),
+          api(query('inventory', {shop: id}), {headers}),
+          api(query('orders', {shop: id}), {headers}).catch(() => ({orders: []})),
         ])
       : [null, {orders: []}];
     if (version !== navigation || request !== seller.revision) return;
@@ -2266,6 +2316,15 @@ async function loadSeller(id, version, silent = false) {
     renderSeller(silent);
   } catch (error) {
     if (version !== navigation || request !== seller.revision) return;
+    const targetShop = data.shops.find(s => s.id === Number(id));
+    if (targetShop?.hasPassword && /password/i.test(error.message || '')) {
+      unlockedShopPasswords.delete(targetShop.id);
+      openShopUnlockModal(targetShop, version, () => {
+        const sel = document.querySelector('#select-shop');
+        if (sel && seller.shop) sel.value = String(seller.shop);
+      });
+      return;
+    }
     if (!app.querySelector('.inventory-studio')) {
       app.innerHTML = `<div class="container"><p class="loading error">${safe(error.message)}</p></div>`;
     } else {
@@ -2752,6 +2811,7 @@ function confirmDeleteShop(shop) {
       id: shop.id,
       ...(needsPw ? {password: String(values.get('delete-shop-password') || '')} : {}),
     }, 'DELETE');
+    unlockedShopPasswords.delete(shop.id);
     forgetMyShop(shop.id);
     data = await api('bootstrap');
     return null;
@@ -2764,10 +2824,10 @@ function openShop(shop) {
     ? `<button type="button" class="text-button danger" id="modal-delete-shop">${icon('Trash2')} Delete shop</button>`
     : '';
   const passwordField = !shop
-    ? fieldInput('shop-password', 'Shop password (required later to delete this shop)', '',
+    ? fieldInput('shop-password', 'Shop password (required to manage & delete this store)', '',
         'type="password" minlength="4" maxlength="64" required autocomplete="new-password" placeholder="Set a password (min 4 characters)"')
     : (shop.custom && !shop.hasPassword
-        ? fieldInput('shop-password', 'Set deletion password (optional — locks this store)', '',
+        ? fieldInput('shop-password', 'Set store password (optional — locks managing & deleting)', '',
             'type="password" minlength="4" maxlength="64" autocomplete="new-password" placeholder="Leave blank or set min 4 characters"')
         : '');
   const form = modal(shop ? 'Edit shop details' : 'Register a shop',
@@ -2804,6 +2864,7 @@ function openShop(shop) {
         ...(pw ? {password: pw} : {}),
       });
       data = await api('bootstrap');
+      if (pw) unlockedShopPasswords.set(saved.id, pw);
       rememberMyShop(saved.id);
       return saved.id;
     }, shop ? 'Shop details saved.' : 'Shop registered.');

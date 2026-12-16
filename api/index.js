@@ -68,6 +68,27 @@ function withinEditDistanceOne(a, b) {
   return diffs <= 1;
 }
 
+function normalizePhone(raw) {
+  let digits = String(raw ?? '').replace(/\D/g, '');
+  if (digits.startsWith('0092')) digits = '0' + digits.slice(4);
+  else if (digits.startsWith('92') && digits.length >= 11) digits = '0' + digits.slice(2);
+  return digits;
+}
+
+function requireShopAuth(request, shop, bodyPassword = null) {
+  if (!shop?.passwordHash) return null;
+  const supplied = bodyPassword !== null && bodyPassword !== undefined && String(bodyPassword).trim() !== ''
+    ? String(bodyPassword)
+    : (request.headers.get('x-shop-password') || '');
+  if (!verifyShopPassword(supplied, shop.passwordHash)) {
+    return jsonResponse({
+      error: 'Incorrect or missing shop password. Enter the store password to manage this shop.',
+      authRequired: true,
+    }, 403);
+  }
+  return null;
+}
+
 function hashShopPassword(raw) {
   const pw = String(raw ?? '').trim();
   if (pw.length < 4 || pw.length > 64) {
@@ -1264,6 +1285,8 @@ export async function GET(request) {
       const shopId = parseIntParam(url.searchParams.get('shop'), 'shop', 1, MAX_ID);
       const shop = market.shops.get(shopId);
       if (!shop) throw new Error('Choose a registered shop.');
+      const denied = requireShopAuth(request, shop);
+      if (denied) return denied;
       const rows = [];
       for (const [productId, shopsMap] of market.byProduct) {
         const listing = shopsMap.get(shopId);
@@ -1275,7 +1298,10 @@ export async function GET(request) {
 
     if (route === 'orders') {
       const shopId = parseIntParam(url.searchParams.get('shop'), 'shop', 1, MAX_ID);
-      if (!market.shops.has(shopId)) throw new Error('Choose a registered shop.');
+      const shop = market.shops.get(shopId);
+      if (!shop) throw new Error('Choose a registered shop.');
+      const denied = requireShopAuth(request, shop);
+      if (denied) return denied;
       const orders = (localDelta.orders || []).filter(o => Number(o.shop) === shopId).slice().reverse();
       return jsonResponse({orders});
     }
@@ -1321,6 +1347,17 @@ export async function POST(request) {
 
     const market = await getMarket(true);
 
+    if (route === 'shop-auth') {
+      const shopId = parseIntParam(data.shop ?? data.id, 'shop', 1, MAX_ID);
+      const shop = market.shops.get(shopId);
+      if (!shop) throw new Error('This shop no longer exists.');
+      if (!shop.passwordHash) return jsonResponse({verified: true});
+      if (!verifyShopPassword(data.password, shop.passwordHash)) {
+        return jsonResponse({error: 'Incorrect shop password. Please try again.'}, 403);
+      }
+      return jsonResponse({verified: true});
+    }
+
     if (route === 'shop') {
       let id = parseIntParam(data.id, 'shop', 0, MAX_ID);
       const node = parseIntParam(data.node, 'location', 0, MAX_ID);
@@ -1331,12 +1368,32 @@ export async function POST(request) {
       const owner = cleanText(data.owner, 'owner name');
       const phone = cleanText(data.phone, 'phone number', 32);
       const category = cleanText(data.category, 'shop category');
+      const normName = normalized(name);
+      const normPhone = normalizePhone(phone);
+      if (normPhone.length < 7) {
+        throw new Error('Enter a valid contact phone number (at least 7 digits).');
+      }
+      for (const existing of market.shops.values()) {
+        if (id > 0 && existing.id === id) continue;
+        if (normalized(existing.name) === normName) {
+          throw new Error('A store with this name already exists. Please choose a different shop name.');
+        }
+        const existingPhone = normalizePhone(existing.phone);
+        if (existingPhone && existingPhone === normPhone) {
+          throw new Error('A store with this contact number already exists. Please use a different phone number.');
+        }
+      }
       const acceptRaw = data.acceptMinutes !== undefined && data.acceptMinutes !== null
         ? parseIntParam(data.acceptMinutes, 'acceptance timer', 2, 10)
         : 10;
       if (acceptRaw % 2 !== 0) throw new Error('Choose an even acceptance timer between 2 and 10 minutes.');
       const isNew = id === 0;
       const existingShop = !isNew ? market.shops.get(id) : null;
+      if (!isNew && !existingShop) throw new Error('Shop not found.');
+      if (!isNew) {
+        const denied = requireShopAuth(request, existingShop, data.currentPassword);
+        if (denied) return denied;
+      }
       let passwordHash = existingShop?.passwordHash || '';
       if (isNew) {
         passwordHash = hashShopPassword(data.password);
@@ -1360,7 +1417,10 @@ export async function POST(request) {
 
     if (route === 'inventory') {
       const shopId = parseIntParam(data.shop, 'shop', 1, MAX_ID);
-      if (!market.shops.has(shopId)) throw new Error('Choose a registered shop.');
+      const shop = market.shops.get(shopId);
+      if (!shop) throw new Error('Choose a registered shop.');
+      const denied = requireShopAuth(request, shop);
+      if (denied) return denied;
       let productId = parseIntParam(data.product, 'product', 0, MAX_ID);
       const quantity =
         data.quantity === null ? null : parseIntParam(data.quantity, 'quantity', 0, MAX_QTY);
@@ -1488,6 +1548,9 @@ export async function POST(request) {
       if (!Array.isArray(localDelta.orders)) localDelta.orders = [];
       const order = localDelta.orders.find(o => o.code === code);
       if (!order) throw new Error('Pickup order not found.');
+      const orderShop = market.shops.get(Number(order.shop));
+      const denied = requireShopAuth(request, orderShop);
+      if (denied) return denied;
       if (order.status !== 'reserved' && order.status !== 'accepted') {
         throw new Error(`This order has already been ${order.status}.`);
       }
@@ -1572,6 +1635,9 @@ export async function DELETE(request) {
       const data = await request.json();
       const shopId = parseIntParam(data.shop, 'shop', 1, MAX_ID);
       const productId = parseIntParam(data.product, 'product', 1, MAX_ID);
+      const shop = market.shops.get(shopId);
+      const denied = requireShopAuth(request, shop);
+      if (denied) return denied;
       const map = market.byProduct.get(productId);
       if (!map || !map.has(shopId)) throw new Error('This inventory listing no longer exists.');
       map.delete(shopId);

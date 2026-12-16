@@ -241,7 +241,8 @@ public:
 
     SearchResult search(int product, int start, int radius, std::size_t limit = 6) const;
     std::optional<NearestNode> nearestNode(double lat, double lng) const;
-    Shop saveShop(Shop shop, const std::string& password = "");
+    Shop saveShop(Shop shop, const std::string& password = "", const std::string& authPassword = "");
+    bool verifyShopAccess(int shopId, const std::string& password) const;
     void removeShop(int shopId, const std::string& password = "");
     int baseMaxShopId() const { return baseMaxShopId_; }
     Listing saveListing(int shop, int product, std::string name, std::string category,

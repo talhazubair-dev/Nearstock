@@ -1414,6 +1414,7 @@ body.map-fullscreen-open .mobile-tabbar{display:none!important}
   padding-top:10px;border-top:1px solid var(--line);margin-top:auto;
   font-size:12px;font-weight:700;color:var(--green);
 }
+.store-dir-foot>span{display:inline-flex;align-items:center;gap:5px}
 .store-dir-foot svg{width:14px;height:14px;transition:transform .2s var(--ease-out)}
 .store-dir-card:hover .store-dir-foot svg{transform:translateX(3px)}
 
