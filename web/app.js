@@ -184,6 +184,8 @@ function toggleTheme() {
     btn.setAttribute('aria-label', nextDark ? 'Switch to light mode' : 'Switch to dark mode');
     btn.title = nextDark ? 'Switch to light mode' : 'Switch to dark mode';
   }
+  const tc = document.querySelector('meta[name="theme-color"]');
+  if (tc) tc.setAttribute('content', nextDark ? '#06110e' : '#f4f2ec');
   activeMap?.setTheme?.(nextDark);
   ambient3D?.setTheme?.(nextDark);
 }
@@ -895,8 +897,12 @@ function resultCard(match, label, chosen, startId, index, loadingRoad = false) {
   const hasPhone = /[1-9]/.test(tel);
   const gmapsUrl = googleMapsDirectionsUrl(currentOriginFor(startId), locationNode(shop.node), shop.name);
   const inStock = (listing.quantity || 0) > 0;
+  const qty = Number(listing.quantity) || 0;
+  const stockPct = !inStock ? 0 : Math.max(12, Math.min(100, Math.round((qty / 24) * 100)));
+  const stockTone = !inStock ? 'out' : qty <= 4 ? 'low' : 'ok';
+  const isTopRank = index === 0 || /closest|best|same spot/i.test(label);
   return `<article class="result-card ${chosen ? 'selected' : ''}" data-shop-card="${shop.id}" data-node="${shop.node}" style="--i:${index}">
-    <p class="result-label"><span>${label}</span><span>${money(listing.price)}</span></p>
+    <p class="result-label"><span class="result-rank-pill ${isTopRank ? 'is-gold' : ''}">${label}</span><span class="result-price">${money(listing.price)}</span></p>
     <div class="result-main">
       ${tile('Store')}
       <div class="result-title">
@@ -908,6 +914,7 @@ function resultCard(match, label, chosen, startId, index, loadingRoad = false) {
         ${eta ? `<span class="result-eta">${eta}</span>` : ''}
       </div>
     </div>
+    <div class="result-stock-track" aria-hidden="true"><span class="result-stock-fill ${stockTone}" style="width:${stockPct}%"></span></div>
     <div class="result-actions">
       ${stockBadge(listing)}
       <div class="card-links">
@@ -1961,7 +1968,7 @@ function renderSeller(skipHeroAnim = false) {
         <div class="seller-meta-row">
           <span class="meta-pill">${icon('MapPin')} ${safe(locationLabel(shop.node))}</span>
           <span class="meta-pill">${icon('Tag')} ${safe(shop.category)}</span>
-          <span class="meta-pill">${icon('Clock3')} Accept timer: ${shop.acceptMinutes || 10} min</span>
+          <span class="meta-pill is-gold">${icon('Clock3')} Accept timer: ${shop.acceptMinutes || 10} min</span>
           <span class="meta-pill">${icon('User')} ${safe(shop.owner)}</span>
           ${shop.phone && /[1-9]/.test(shop.phone) ? `<span class="meta-pill">${icon('Phone')} ${safe(shop.phone)}</span>` : ''}
         </div>

@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0f6b56">
+  <meta name="theme-color" content="#06110e">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="NearStock">
   <title>NearStock Lahore — Find Live Stock at Nearby Neighborhood Shops</title>
   <meta name="description" content="Find milk, groceries, fresh produce, soap, medicines, batteries, and 214+ daily essentials in stock at 102+ nearby shops across 34 Lahore neighborhoods within 500 m, with live street directions.">
@@ -19,6 +19,9 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="preload" href="/manrope.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap">
 
   <!-- Open Graph / Social Sharing -->
   <meta property="og:type" content="website">
@@ -128,7 +131,7 @@
         var c = document.getElementById('canonical-link');
         if (c) c.href = location.origin + '/';
         var t = localStorage.getItem('nearstock-theme');
-        if (t === 'dark') document.documentElement.dataset.theme = 'dark';
+        if (t !== 'light') document.documentElement.dataset.theme = 'dark';
         var h = location.hash.slice(1);
         var p = new URLSearchParams(location.search);
         if (h !== 'buyer' && h !== 'seller' && !p.get('area') && !p.get('q')) {
