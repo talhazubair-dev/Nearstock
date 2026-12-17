@@ -15,6 +15,12 @@
       ]
     },
     {
+      "source": "/",
+      "headers": [
+        { "key": "Link", "value": "</llms.txt>; rel=\"alternate\"; type=\"text/plain\", </llms-full.txt>; rel=\"alternate\"; type=\"text/plain\"" }
+      ]
+    },
+    {
       "source": "/(.*)\\.(woff2|png|webp)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
@@ -22,6 +28,14 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/llms.txt",
+      "destination": "/api/index?__route=llms.txt"
+    },
+    {
+      "source": "/llms-full.txt",
+      "destination": "/api/index?__route=llms-full.txt"
+    },
     {
       "source": "/sitemap.xml",
       "destination": "/api/index?__route=sitemap.xml"

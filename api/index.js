@@ -1000,15 +1000,136 @@ function getAllAreas(market) {
   return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]));
 }
 
+function renderLlmsTxt(origin, market) {
+  const areas = getAllAreas(market);
+  const shops = market.shopRegistry.toArray();
+  const products = market.productRegistry.toArray();
+  const selectableNodes = [...market.nodes.values()].filter(n => n.selectable);
+  const categories = [...new Set(products.map(p => p.category))].sort();
+  const topAreas = [
+    'Johar Town', 'Gulberg III', 'DHA Phase 3', 'DHA Phase 5', 'DHA Phase 6',
+    'Model Town', 'Garden Town', 'Lahore Cantt', 'Bahria Town', 'WAPDA Town',
+    'Faisal Town', 'Allama Iqbal Town',
+  ].filter(name => areas.some(([, a]) => a === name));
+
+  return [
+    '# NearStock Lahore',
+    '',
+    `> NearStock (${origin}) is a free real-time hyperlocal shop-inventory finder and pickup reservation platform for Lahore, Pakistan. It lets buyers instantly check which nearby neighborhood shops have everyday groceries, dairy, fresh produce, household items, hardware, electronics, and first-aid medicines in stock within 300 m to 10 km, compare live PKR prices, reserve items for counter pickup, and follow live-traffic street directions.`,
+    '',
+    '## Key Facts',
+    `- **Website:** ${origin}/`,
+    `- **City Covered:** Lahore, Punjab, Pakistan (${areas.length} neighborhoods, ${selectableNodes.length} mapped road landmarks)`,
+    `- **Live Network:** ${shops.length} registered local stores and ${products.length} everyday catalog products across ${categories.length} departments`,
+    '- **Price Currency:** Pakistani Rupees (PKR / Rs) — free for both buyers and local shopkeepers',
+    '- **Core Features:** Real-time shelf quantities, strict road-distance & live-traffic routing (TomTom Orbis / Google Maps), pickup reservation codes (NS-XXXX) with automatic unaccepted-order restocking, bilingual English & Urdu/Roman-Urdu AI Shopping Concierge, and password-protected Seller Hub for shopkeepers',
+    '- **Core Engineering:** ISO C++17 Data Structures & Algorithms backend (Self-Balancing AVL Tree, Dual Prefix Tries + Levenshtein-1 fuzzy search, Singly Linked List registry, Min-Heap Dijkstra road graph, Custom Stable Merge Sort, FIFO Deque order queue) mirrored on Vercel serverless infrastructure with Upstash Redis',
+    '',
+    '## Essential Links',
+    `- [NearStock Home & Live Map](${origin}/): Main hyperlocal stock search and interactive Lahore map`,
+    `- [Find Nearby Stock (Buyer Workspace)](${origin}/#buyer): Search products, compare PKR prices, reserve for pickup, and get turn-by-turn street directions`,
+    `- [Seller Hub (For Shopkeepers)](${origin}/#seller): Register a Lahore store, manage live shelf inventory, accept pickup orders, and protect store access with a salted password`,
+    `- [Complete Knowledge Brief for AI & LLMs](${origin}/llms-full.txt): Full directory of all ${areas.length} Lahore neighborhoods, ${categories.length} departments, FAQs, and technical specifications`,
+    `- [XML Sitemap](${origin}/sitemap.xml): Machine-readable index of all area landing pages`,
+    '',
+    '## Featured Lahore Neighborhood Pages',
+    ...topAreas.map(name => `- [${name}, Lahore — Live Shop Stock](${origin}/area/${slugifyArea(name)})`),
+    '',
+  ].join('\n');
+}
+
+function renderLlmsFullTxt(origin, market) {
+  const areas = getAllAreas(market);
+  const shops = market.shopRegistry.toArray();
+  const products = market.productRegistry.toArray();
+  const selectableNodes = [...market.nodes.values()].filter(n => n.selectable);
+
+  const byCategory = new Map();
+  for (const p of products) {
+    if (!byCategory.has(p.category)) byCategory.set(p.category, []);
+    byCategory.get(p.category).push(p.name);
+  }
+  const catLines = [...byCategory.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([cat, names]) => `- **${cat}** (${names.length} products): ${names.slice(0, 10).join(', ')}${names.length > 10 ? ', ...' : ''}`);
+
+  const areaLines = areas.map(([slug, areaName]) => {
+    const areaNodes = [...market.nodes.values()].filter(n => n.area === areaName && n.selectable);
+    const nodeIds = new Set(areaNodes.map(n => n.id));
+    const areaShops = shops.filter(s => nodeIds.has(s.node));
+    const sampleLandmarks = areaNodes.slice(0, 5).map(n => n.name).join(', ');
+    return `- **${areaName}** (${areaShops.length} shops) — ${origin}/area/${slug} — Landmarks: ${sampleLandmarks}`;
+  });
+
+  return [
+    '# NearStock Lahore — Complete AI & Search Engine Knowledge Brief',
+    '',
+    `Canonical URL: ${origin}/`,
+    `Last Updated: ${new Date().toISOString().slice(0, 10)}`,
+    '',
+    '## What is NearStock?',
+    'NearStock is a free hyperlocal live-inventory web application built for Lahore, Pakistan. Instead of walking or driving to multiple neighborhood markets only to discover an item is out of stock, buyers use NearStock to see real-time shelf quantities, compare Pakistani Rupee (PKR) prices, reserve items for quick counter pickup, and follow street-accurate driving directions.',
+    '',
+    '## Who Is NearStock For?',
+    '1. **Local Buyers in Lahore:** Families, university students (including near NASTP, LUMS, FAST-NUCES, UCP, PU), and daily shoppers looking for milk, bread, eggs, fresh produce, groceries, medicines/first-aid, batteries, hardware, stationery, or pet supplies within 300 m to 10 km.',
+    '2. **Neighborhood Shopkeepers (Seller Hub):** General stores, superstores, dairies, fruit & vegetable marts, pharmacies, electronics & hardware stores across Lahore who want free real-time online shelf visibility, instant stock steppers, live pickup order management, and salted password-protected store access.',
+    '',
+    '## Core Capabilities',
+    `- **Live Hyperlocal Stock Search:** Covers ${areas.length} Lahore neighborhoods, ${selectableNodes.length} mapped landmarks, ${shops.length} registered local stores, and ${products.length} everyday catalog products.`,
+    '- **Strict Radius & Live-Traffic Routing:** Enforces exact search radii (300 m, 500 m, 1 km, 2 km, 5 km, 10 km) with zero radius inflation, 60 FPS WebGL MapLibre GL + TomTom Orbis vector maps, live traffic ETAs, satellite & dark/light modes, and 1-click Google Maps turn-by-turn navigation.',
+    '- **Deterministic 6-Level Shop Ranking:** Uses a custom stable O(n log n) Merge Sort to rank shops by Distance -> In-Stock -> Lowest PKR Price -> Highest Stock Quantity -> Fastest Acceptance Timer (2-10 min) -> Freshest Update -> Shop ID.',
+    '- **Pickup Reservations & Auto-Restock:** Buyers reserve items for counter pickup and receive a unique non-repeating pickup code (NS-XXXX). If a seller does not accept within their store timer (2-10 even minutes), stock automatically restores to pre-reservation levels.',
+    '- **Bilingual AI Shopping Concierge:** Built-in conversational assistant supporting English, Urdu, and Roman Urdu (e.g., doodh, pyaz, atta, panadol) to recommend single shops or money-saving one-stop multi-item baskets grounded in live store inventory.',
+    '- **Duplicate Prevention & Password-Protected Seller Hub:** Blocks duplicate store names and duplicate contact numbers (+92/0092 normalized) and protects newly registered stores with salted password hashing (`scrypt` / constant-time verification) for managing inventory and deleting stores across devices.',
+    '',
+    `## All ${byCategory.size} Product Departments`,
+    ...catLines,
+    '',
+    `## All ${areas.length} Covered Lahore Neighborhoods`,
+    ...areaLines,
+    '',
+    '## Frequently Asked Questions (Direct Answers)',
+    '### What is NearStock used for?',
+    'NearStock is used to check real-time product availability and PKR prices at nearby neighborhood shops across 34 areas of Lahore, reserve items for counter pickup, and get accurate street directions.',
+    '',
+    '### Is NearStock free to use?',
+    'Yes. NearStock is completely free for both buyers searching local stock and Lahore shopkeepers registering and managing their store inventory.',
+    '',
+    '### How do pickup reservations work on NearStock?',
+    'A buyer selects an in-stock item at a nearby shop, reserves the quantity, receives a unique pickup code (such as NS-1042), and pays at the shop counter. The shopkeeper accepts or completes the order in Seller Hub within their 2-10 minute acceptance window, or the reserved quantity automatically restocks.',
+    '',
+    '### How can a shopkeeper add or protect their store on NearStock?',
+    'Shopkeepers open the Seller Hub (#seller), click Register your shop, pin their exact Lahore location on the map, set a unique store name, contact number, acceptance timer, and store password. That salted password is required on any device to manage shelf inventory or delete the store.',
+    '',
+    '### What algorithms and technology power NearStock?',
+    'NearStock is engineered around an ISO C++17 Data Structures & Algorithms core — Self-Balancing AVL Tree for spherical GPS snapping, Dual Prefix Tries with Levenshtein-1 fuzzy matching for English and Roman-Urdu search, Singly Linked List for dynamic shop/product registries, Min-Heap Dijkstra shortest-path road graph, Stable Merge Sort for multi-key shop ranking, and a bounded FIFO Deque for pickup reservations — mirrored on Vercel with Upstash Redis, MapLibre GL, TomTom Orbis live-traffic routing, and Three.js.',
+    '',
+  ].join('\n');
+}
+
 function renderAreaSeoPage(origin, market, slug) {
   const areas = getAllAreas(market);
   const found = areas.find(([s]) => s === slug);
   if (!found) return null;
   const [, areaName] = found;
   const canonical = `${origin}/area/${slug}`;
-  const areaNodes = [...market.nodes.values()].filter(n => n.area === areaName);
+  const areaNodes = [...market.nodes.values()].filter(n => n.area === areaName && n.selectable);
   const areaNodeIds = new Set(areaNodes.map(n => n.id));
   const areaShops = market.shopRegistry.toArray().filter(s => areaNodeIds.has(s.node));
+  const shopDetails = areaShops.map(shop => {
+    const node = market.nodes.get(shop.node);
+    let itemCount = 0;
+    for (const map of market.byProduct.values()) {
+      const l = map.get(shop.id);
+      if (l && (l.quantity === null || l.quantity > 0)) itemCount++;
+    }
+    return {
+      shop,
+      node,
+      address: node ? `${node.name}, ${areaName}, Lahore` : `${areaName}, Lahore`,
+      itemCount,
+    };
+  });
   const popularItems = ['Milk', 'Bread', 'Eggs', 'Soap', 'Onion', 'Potato', 'Tomato', 'Rice', 'Flour', 'Cooking Oil', 'AA Batteries', 'Paracetamol'];
   const otherAreas = areas.filter(([s]) => s !== slug).slice(0, 12);
 
@@ -1025,28 +1146,62 @@ function renderAreaSeoPage(origin, market, slug) {
       {
         '@type': 'ItemList',
         name: `Local Shops in ${areaName}, Lahore`,
-        numberOfItems: areaShops.length,
-        itemListElement: areaShops.map((shop, idx) => ({
+        description: `Verified neighborhood stores in ${areaName}, Lahore listed on NearStock with live shelf stock and PKR prices.`,
+        numberOfItems: shopDetails.length,
+        itemListElement: shopDetails.map(({shop, node, address}, idx) => ({
           '@type': 'ListItem',
           position: idx + 1,
           item: {
             '@type': 'LocalBusiness',
             name: shop.name,
+            additionalType: shop.category,
+            priceRange: 'PKR',
+            ...(shop.phone && /[1-9]/.test(shop.phone) ? { telephone: shop.phone } : {}),
             address: {
               '@type': 'PostalAddress',
-              streetAddress: shop.address,
+              streetAddress: address,
               addressLocality: 'Lahore',
               addressRegion: 'Punjab',
               addressCountry: 'PK',
             },
+            ...(node && Number.isFinite(node.lat) && Number.isFinite(node.lng) ? {
+              geo: {
+                '@type': 'GeoCoordinates',
+                latitude: node.lat,
+                longitude: node.lng,
+              },
+            } : {}),
           },
         })),
+      },
+      {
+        '@type': 'FAQPage',
+        mainEntity: [
+          {
+            '@type': 'Question',
+            name: `How do I check live shop stock in ${areaName}, Lahore?`,
+            acceptedAnswer: {
+              '@type': 'Answer',
+              text: `Open NearStock for ${areaName} (${canonical}), search any of 214+ everyday groceries, dairy, fresh produce, household, hardware, or first-aid items, and compare live shelf quantities, PKR prices, and road distances across ${shopDetails.length} mapped ${areaName} stores.`,
+            },
+          },
+          {
+            '@type': 'Question',
+            name: `Which shops in ${areaName}, Lahore are listed on NearStock?`,
+            acceptedAnswer: {
+              '@type': 'Answer',
+              text: shopDetails.length
+                ? `NearStock tracks ${shopDetails.length} local stores in ${areaName}, including ${shopDetails.slice(0, 5).map(d => d.shop.name).join(', ')}.`
+                : `NearStock maps local stores across ${areaName}, Lahore and allows shopkeepers to register new stores for free in the Seller Hub.`,
+            },
+          },
+        ],
       },
     ],
   };
 
   const title = `Live Shop Stock in ${areaName}, Lahore — NearStock`;
-  const desc = `Check live grocery, fresh produce, dairy, soap, medicine, and household stock at ${areaShops.length} nearby neighborhood shops in ${areaName}, Lahore within 500 m with accurate Google Maps directions.`;
+  const desc = `NearStock shows real-time grocery, dairy, fresh produce, soap, hardware, and medicine stock at ${shopDetails.length} nearby shops in ${areaName}, Lahore with live PKR prices, pickup reservations, and street directions.`;
 
   return `<!doctype html>
 <html lang="en">
@@ -1055,8 +1210,9 @@ function renderAreaSeoPage(origin, market, slug) {
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(desc)}">
-  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
   <link rel="canonical" href="${escapeHtml(canonical)}">
+  <link rel="alternate" type="text/plain" title="NearStock LLMs.txt" href="${escapeHtml(origin)}/llms.txt">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="NearStock">
   <meta property="og:url" content="${escapeHtml(canonical)}">
@@ -1081,9 +1237,9 @@ function renderAreaSeoPage(origin, market, slug) {
   </header>
   <main class="container landing" style="padding-top:28px;padding-bottom:48px">
     <section>
-      <p class="eyebrow"><span class="eyebrow-dot"></span> ${escapeHtml(areaName)}, Lahore · ${areaShops.length} Verified Local Shops</p>
-      <h1 style="margin-top:14px;font-size:clamp(30px,4.5vw,48px);line-height:1.08;letter-spacing:-0.04em">Live shop stock in ${escapeHtml(areaName)}, Lahore</h1>
-      <p class="hero-lead" style="max-width:680px;margin-top:12px">${escapeHtml(desc)}</p>
+      <p class="eyebrow"><span class="eyebrow-dot"></span> ${escapeHtml(areaName)}, Lahore · ${shopDetails.length} Verified Local Shops</p>
+      <h1 style="margin-top:14px;font-size:clamp(30px,4.5vw,48px);line-height:1.08;letter-spacing:-0.03em">Live shop stock in ${escapeHtml(areaName)}, Lahore</h1>
+      <p class="hero-lead" style="max-width:720px;margin-top:12px">${escapeHtml(desc)}</p>
       <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:18px">
         <a class="primary" href="/?area=${encodeURIComponent(areaName)}#buyer">Open live ${escapeHtml(areaName)} map</a>
         <a class="secondary" href="/#seller">Register your shop in ${escapeHtml(areaName)}</a>
@@ -1098,19 +1254,21 @@ function renderAreaSeoPage(origin, market, slug) {
     </section>
 
     <section>
-      <div class="section-head"><div><h2>Neighborhood stores in ${escapeHtml(areaName)}</h2><p>Local general stores, superstores, and fresh markets mapped on real streets.</p></div></div>
+      <div class="section-head"><div><h2>Neighborhood stores in ${escapeHtml(areaName)}</h2><p>Local general stores, superstores, pharmacies, and fresh markets mapped on real Lahore streets.</p></div></div>
       <div class="categories-grid">
-        ${areaShops.map(shop => `
+        ${shopDetails.map(({shop, address, itemCount}) => `
           <article class="category-card">
-            <strong>${escapeHtml(shop.name)}</strong>
-            <small>${escapeHtml(shop.address)}</small>
-            <div style="margin-top:8px"><a class="text-button" href="/?area=${encodeURIComponent(areaName)}#buyer">Check live stock &amp; directions →</a></div>
+            <div class="cat-card-inner" style="padding:16px">
+              <strong>${escapeHtml(shop.name)}</strong>
+              <small>${escapeHtml(shop.category)} · ${escapeHtml(address)} · ${itemCount} live items</small>
+              <div style="margin-top:10px"><a class="text-button" href="/?area=${encodeURIComponent(areaName)}#buyer">Check live stock &amp; directions →</a></div>
+            </div>
           </article>`).join('')}
       </div>
     </section>
 
     <section>
-      <div class="section-head"><div><h2>Mapped blocks &amp; landmarks in ${escapeHtml(areaName)}</h2><p>Pin any sub-area below for street-accurate distances within 500 m.</p></div></div>
+      <div class="section-head"><div><h2>Mapped blocks &amp; landmarks in ${escapeHtml(areaName)}</h2><p>Pin any sub-area below for street-accurate distances and live-traffic ETAs.</p></div></div>
       <div style="display:flex;flex-wrap:wrap;gap:8px">
         ${areaNodes.map(n => `<a class="chip" href="/?area=${encodeURIComponent(areaName)}#buyer">${escapeHtml(n.name)}</a>`).join('')}
       </div>
@@ -1119,13 +1277,14 @@ function renderAreaSeoPage(origin, market, slug) {
     <section>
       <div class="section-head"><div><h2>Explore more Lahore neighborhoods</h2></div></div>
       <div class="areas-grid">
-        ${otherAreas.map(([s, name]) => `<a class="area-card" href="/area/${escapeHtml(s)}"><strong>${escapeHtml(name)}</strong><small>Live local shops in Lahore</small></a>`).join('')}
+        ${otherAreas.map(([s, name]) => `<a class="area-card" href="/area/${escapeHtml(s)}"><div class="area-card-inner"><strong>${escapeHtml(name)}</strong><small>Live local shops in Lahore</small></div></a>`).join('')}
       </div>
     </section>
   </main>
   <footer class="site-footer">
     <div class="container footer-inner">
-      <span>NearStock Lahore · Live Google Maps routing &amp; neighborhood stock</span>
+      <span>NearStock Lahore · Live street routing &amp; real-time neighborhood stock</span>
+      <a href="/llms.txt">AI / LLMs.txt</a>
       <a href="/">Back to NearStock Home</a>
     </div>
   </footer>
@@ -1142,7 +1301,56 @@ export async function GET(request) {
     const origin = `${proto}://${host}`;
 
     if (route === 'robots.txt' || url.pathname === '/robots.txt') {
-      const txt = `User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${origin}/sitemap.xml\n`;
+      const txt = [
+        '# NearStock Lahore — Open to Search Engines & AI Answer Engines (GEO)',
+        'User-agent: *',
+        'Allow: /',
+        'Allow: /llms.txt',
+        'Allow: /llms-full.txt',
+        'Allow: /area/',
+        'Disallow: /api/',
+        '',
+        'User-agent: Googlebot',
+        'Allow: /',
+        'Disallow: /api/',
+        '',
+        'User-agent: Google-Extended',
+        'Allow: /',
+        'Disallow: /api/',
+        '',
+        'User-agent: OAI-SearchBot',
+        'Allow: /',
+        'Disallow: /api/',
+        '',
+        'User-agent: GPTBot',
+        'Allow: /',
+        'Disallow: /api/',
+        '',
+        'User-agent: ChatGPT-User',
+        'Allow: /',
+        'Disallow: /api/',
+        '',
+        'User-agent: PerplexityBot',
+        'Allow: /',
+        'Disallow: /api/',
+        '',
+        'User-agent: ClaudeBot',
+        'Allow: /',
+        'Disallow: /api/',
+        '',
+        'User-agent: Applebot-Extended',
+        'Allow: /',
+        'Disallow: /api/',
+        '',
+        'User-agent: Bingbot',
+        'Allow: /',
+        'Disallow: /api/',
+        '',
+        `Sitemap: ${origin}/sitemap.xml`,
+        `# LLM Knowledge Index: ${origin}/llms.txt`,
+        `# Full LLM Knowledge Brief: ${origin}/llms-full.txt`,
+        '',
+      ].join('\n');
       return new Response(txt, {
         status: 200,
         headers: {
@@ -1197,11 +1405,33 @@ export async function GET(request) {
 
     const market = await getMarket();
 
+    if (route === 'llms.txt' || url.pathname === '/llms.txt') {
+      return new Response(renderLlmsTxt(origin, market), {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/markdown; charset=utf-8',
+          'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400',
+        },
+      });
+    }
+
+    if (route === 'llms-full.txt' || url.pathname === '/llms-full.txt') {
+      return new Response(renderLlmsFullTxt(origin, market), {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/markdown; charset=utf-8',
+          'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400',
+        },
+      });
+    }
+
     if (route === 'sitemap.xml' || url.pathname === '/sitemap.xml') {
       const today = new Date().toISOString().slice(0, 10);
       const areas = getAllAreas(market);
       const urls = [
         `  <url>\n    <loc>${origin}/</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>daily</changefreq>\n    <priority>1.0</priority>\n  </url>`,
+        `  <url>\n    <loc>${origin}/llms.txt</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>daily</changefreq>\n    <priority>0.8</priority>\n  </url>`,
+        `  <url>\n    <loc>${origin}/llms-full.txt</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>daily</changefreq>\n    <priority>0.75</priority>\n  </url>`,
         ...areas.map(([slug]) =>
           `  <url>\n    <loc>${origin}/area/${slug}</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>daily</changefreq>\n    <priority>0.85</priority>\n  </url>`
         ),

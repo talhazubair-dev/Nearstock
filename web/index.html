@@ -16,6 +16,8 @@
   <meta name="geo.position" content="31.5204;74.3587">
   <meta name="ICBM" content="31.5204, 74.3587">
   <link rel="canonical" id="canonical-link" href="https://nearstock-sigma.vercel.app/">
+  <link rel="alternate" type="text/plain" title="NearStock LLMs.txt" href="https://nearstock-sigma.vercel.app/llms.txt">
+  <link rel="alternate" type="text/plain" title="NearStock Full AI Knowledge Brief" href="https://nearstock-sigma.vercel.app/llms-full.txt">
   <link rel="manifest" href="/manifest.json">
   <link rel="preload" href="/manrope.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
@@ -42,18 +44,44 @@
   <link rel="apple-touch-icon" href="/favicon.png">
   <link rel="stylesheet" href="/styles.css">
 
-  <!-- Structured Data (JSON-LD Graph) for Google Search Rich Results -->
+  <!-- Structured Data (JSON-LD Knowledge Graph for Google AI Overviews, Search & LLM Answer Engines) -->
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "https://nearstock-sigma.vercel.app/#organization",
+        "name": "NearStock",
+        "alternateName": "NearStock Lahore",
+        "url": "https://nearstock-sigma.vercel.app/",
+        "logo": {
+          "@type": "ImageObject",
+          "url": "https://nearstock-sigma.vercel.app/favicon.png"
+        },
+        "description": "NearStock is a free hyperlocal live shop-inventory finder and pickup reservation platform for Lahore, Pakistan covering 34 neighborhoods, 238 mapped landmarks, 102+ local stores, and 214+ daily essentials.",
+        "areaServed": {
+          "@type": "City",
+          "name": "Lahore",
+          "addressRegion": "Punjab",
+          "addressCountry": "PK"
+        },
+        "knowsAbout": [
+          "Hyperlocal live shop inventory search in Lahore",
+          "Real-time grocery, dairy, produce, hardware, and pharmacy stock availability",
+          "Pakistani Rupee (PKR) local store price comparison",
+          "Counter pickup reservations with automatic stock restocking",
+          "Live-traffic street routing across Lahore neighborhoods"
+        ]
+      },
       {
         "@type": "WebSite",
         "@id": "https://nearstock-sigma.vercel.app/#website",
         "name": "NearStock Lahore",
         "alternateName": "NearStock",
         "url": "https://nearstock-sigma.vercel.app/",
-        "description": "Hyperlocal live stock finder for 34 Lahore neighborhoods showing nearby shops, real-time shelf quantities, PKR prices, and street directions.",
+        "publisher": { "@id": "https://nearstock-sigma.vercel.app/#organization" },
+        "description": "Free hyperlocal live stock finder for 34 Lahore neighborhoods showing nearby shops, real-time shelf quantities, PKR prices, counter pickup reservations, and live-traffic street directions.",
         "inLanguage": "en-PK",
         "potentialAction": {
           "@type": "SearchAction",
@@ -66,9 +94,20 @@
         "@id": "https://nearstock-sigma.vercel.app/#app",
         "name": "NearStock",
         "url": "https://nearstock-sigma.vercel.app/",
+        "publisher": { "@id": "https://nearstock-sigma.vercel.app/#organization" },
         "applicationCategory": "ShoppingApplication",
-        "operatingSystem": "Web, iOS, Android",
-        "description": "Check live stock for 214+ everyday groceries, fresh produce, dairy, personal care, household, and first-aid items at nearby neighborhood shops across 34 Lahore areas within 500 m.",
+        "operatingSystem": "Web, iOS, Android, Windows",
+        "browserRequirements": "Requires JavaScript and WebGL",
+        "description": "Check live shelf stock for 214+ everyday groceries, fresh produce, dairy, personal care, household, electronics, hardware, and first-aid items at 102+ neighborhood shops across 34 Lahore areas with exact road distances and pickup reservations.",
+        "featureList": [
+          "Live shelf inventory lookup across 34 Lahore neighborhoods and 238 landmarks",
+          "Strict radius filtering from 300 m to 10 km with zero radius inflation",
+          "PKR price comparison ranked deterministically by distance, stock, and price",
+          "Counter pickup reservation codes (NS-XXXX) with automatic 2-10 min unaccepted restocking",
+          "60 FPS WebGL vector maps with live traffic ETAs and 1-click Google Maps directions",
+          "Bilingual English, Urdu, and Roman-Urdu AI Shopping Concierge",
+          "Password-protected Seller Hub for local Lahore shopkeepers"
+        ],
         "areaServed": {
           "@type": "City",
           "name": "Lahore",
@@ -81,15 +120,49 @@
         }
       },
       {
+        "@type": "HowTo",
+        "@id": "https://nearstock-sigma.vercel.app/#howto",
+        "name": "How to find a product in stock at a nearby shop in Lahore with NearStock",
+        "description": "Find real-time shelf stock, compare PKR prices, reserve for pickup, and navigate to the closest stocked neighborhood shop in Lahore.",
+        "step": [
+          {
+            "@type": "HowToStep",
+            "position": 1,
+            "name": "Pin your Lahore location or neighborhood",
+            "text": "Open NearStock, allow GPS location or choose from 34 Lahore neighborhoods and 238 landmarks such as Johar Town, Gulberg III, DHA, Model Town, or Lahore Cantt."
+          },
+          {
+            "@type": "HowToStep",
+            "position": 2,
+            "name": "Search any daily essential and compare live stock",
+            "text": "Type a product name in English or Roman Urdu (such as milk, doodh, bread, onions, AA batteries, or paracetamol) to see nearby shops ranked by exact road distance, live shelf quantity, and PKR price."
+          },
+          {
+            "@type": "HowToStep",
+            "position": 3,
+            "name": "Reserve for pickup and follow live street directions",
+            "text": "Tap Buy / Reserve to get a unique counter pickup code (NS-XXXX) and follow live-traffic street directions directly on the interactive map or in Google Maps."
+          }
+        ]
+      },
+      {
         "@type": "FAQPage",
         "@id": "https://nearstock-sigma.vercel.app/#faq",
         "mainEntity": [
           {
             "@type": "Question",
+            "name": "What is NearStock?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "NearStock (nearstock-sigma.vercel.app) is a free hyperlocal live shop-inventory finder and pickup reservation web app for Lahore, Pakistan. It shows real-time shelf quantities, PKR prices, and live-traffic street directions for 214+ daily essentials across 102+ neighborhood shops in 34 Lahore areas."
+            }
+          },
+          {
+            "@type": "Question",
             "name": "How do I find which nearby shop in Lahore has a product in stock?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Open NearStock, allow your location or select any of the 34 Lahore neighborhoods, and search for any daily essential such as milk, soap, onions, batteries, or medicine. NearStock instantly ranks the closest stocked shops within 500 m with live quantities, PKR prices, and Google Maps street directions."
+              "text": "Open NearStock, allow your GPS location or select any of 34 Lahore neighborhoods, and search for any daily essential such as milk, soap, onions, batteries, hardware, or medicine. NearStock instantly ranks the closest stocked shops within your chosen radius (300 m to 10 km) with live quantities, PKR prices, and street directions."
             }
           },
           {
@@ -97,23 +170,31 @@
             "name": "Which Lahore neighborhoods are covered by NearStock?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "NearStock covers 34 Lahore areas and 238 sub-area landmarks including Gulberg III, Johar Town, Model Town, Garden Town, DHA Phases 1–8, Bahria Town, Faisal Town, WAPDA Town, Allama Iqbal Town, Lahore Cantt, Cavalry Ground, Shadman, and Valencia Town."
+              "text": "NearStock covers 34 Lahore areas and 238 mapped landmarks including Johar Town, Gulberg III, Model Town, Garden Town, DHA Phases 1–8, Bahria Town, Faisal Town, WAPDA Town, Allama Iqbal Town, Lahore Cantt (including NASTP), Cavalry Ground, Shadman, and Valencia Town."
             }
           },
           {
             "@type": "Question",
-            "name": "Can local shopkeepers register their store and update stock on NearStock?",
+            "name": "How do pickup reservations work on NearStock?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. Any local general store, superstore, pharmacy, hardware shop, or fresh produce seller in Lahore can open the Seller Hub on NearStock, pin their shop location on the map, register their store, and update live prices and shelf quantities in real time."
+              "text": "Buyers reserve an in-stock item at a nearby shop, receive a unique pickup code (NS-XXXX), and pay at the counter. If the shopkeeper does not accept the reservation within the store's 2–10 minute acceptance timer, the reserved quantity is automatically restocked."
             }
           },
           {
             "@type": "Question",
-            "name": "How accurate are the distances and directions on NearStock?",
+            "name": "Can local shopkeepers register and protect their store on NearStock?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "NearStock calculates real street-level road distances matching Google Maps driving routes from your exact GPS pin or selected Lahore landmark, and lets you open turn-by-turn navigation directly in Google Maps."
+              "text": "Yes. Any general store, superstore, pharmacy, dairy, hardware, or electronics shop in Lahore can open the Seller Hub on NearStock, pin their shop location on the map, set a unique store name, contact number, and salted password, and update live prices and shelf quantities in real time."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How accurate are the distances and travel times on NearStock?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "NearStock computes strict street-level road distances and live-traffic driving ETAs using TomTom Orbis / Google Maps routing backed by a C++17 Dijkstra road graph, and lets buyers open turn-by-turn navigation directly in Google Maps."
             }
           }
         ]
@@ -207,18 +288,28 @@
           <article class="step-card">
             <span class="step-num">01 / SEARCH</span>
             <h3>Find any daily essential fast</h3>
-            <p>Search everyday groceries, fresh vegetables, dairy, soap, batteries, and medicines using our C++ Trie index.</p>
+            <p>Search everyday groceries, fresh vegetables, dairy, soap, batteries, hardware, and medicines in English or Roman Urdu using our C++17 Dual-Trie index.</p>
           </article>
           <article class="step-card">
             <span class="step-num">02 / COMPARE</span>
-            <h3>Check live stock within 500 m</h3>
-            <p>View real shelf quantities, compare PKR prices, and see alternative nearby stores when an item is sold out.</p>
+            <h3>Check live stock &amp; reserve for pickup</h3>
+            <p>Compare real shelf quantities and PKR prices across nearby Lahore stores within 300 m to 10 km, and reserve items with an instant counter pickup code (NS-XXXX).</p>
           </article>
           <article class="step-card">
             <span class="step-num">03 / NAVIGATE</span>
-            <h3>Follow accurate street routes</h3>
-            <p>Engineered with a C++ AVL Tree, Linked List registry, Dijkstra road graph, and live Google Maps street routing across Lahore.</p>
+            <h3>Follow accurate live-traffic routes</h3>
+            <p>Engineered with a C++17 AVL Tree, Linked List registry, Dijkstra road graph, Stable Merge Sort, and live TomTom Orbis / Google Maps street routing across 34 Lahore neighborhoods.</p>
           </article>
+        </div>
+      </section>
+
+      <section aria-labelledby="ssr-about-heading">
+        <div class="section-head">
+          <div>
+            <h2 id="ssr-about-heading">About NearStock Lahore</h2>
+            <p>NearStock is a free hyperlocal live shop-inventory finder for Lahore, Pakistan covering 34 neighborhoods, 238 mapped landmarks, 102+ local stores, and 214+ everyday essentials. Buyers compare live PKR prices and reserve items for counter pickup, while shopkeepers manage stock and pickup orders inside the password-protected Seller Hub.</p>
+          </div>
+          <a class="text-button" href="/llms.txt">AI Knowledge Index (llms.txt)</a>
         </div>
       </section>
     </div>
