@@ -1,90 +1,135 @@
-# NearStock Lahore — Live Local Shop Stock Finder
+# NearStock Lahore — Live Hyperlocal Shop Stock Finder
 
-**Live Demo:** [https://nearstock-sigma.vercel.app](https://nearstock-sigma.vercel.app/)
+**Live Production App:** [https://nearstock-sigma.vercel.app](https://nearstock-sigma.vercel.app/)  
+**AI / GEO Index:** [`/llms.txt`](https://nearstock-sigma.vercel.app/llms.txt) · [`/llms-full.txt`](https://nearstock-sigma.vercel.app/llms-full.txt) · [`/sitemap.xml`](https://nearstock-sigma.vercel.app/sitemap.xml)
 
-NearStock is a hyperlocal live stock-finder web application for **Lahore, Pakistan**. It helps residents check real-time product availability, compare PKR prices across nearby neighborhood stores within **500 m**, and follow accurate street-by-street directions — while giving local shopkeepers a live **Seller Hub** to register their store and manage inventory across devices.
+**NearStock** is a real-time hyperlocal inventory finder and pickup reservation platform built for **Lahore, Pakistan**. Buyers instantly see which nearby neighborhood shops have everyday groceries, dairy, fresh produce, household items, hardware, electronics, and first-aid medicines in stock within **300 m to 10 km**, compare live **PKR** prices, reserve items for counter pickup, and follow live-traffic street directions — while shopkeepers manage stock and orders inside a password-protected **Seller Hub**.
 
----
-
-## Live Features
-
-- **34 Lahore Neighborhoods & 238 Sub-Area Landmarks:** Verified road-calibrated coverage across Lahore with **102+ neighborhood stores** and **214+ everyday products** (groceries, fresh produce, dairy, meat & poultry, personal care, home cleaning, household, kitchen, first aid, baby care, electronics, hardware, stationery, and pet supplies).
-- **Accurate Street Distances & Google Maps Routing:** Real road-following routes and driving times matching Google Maps, with one-tap turn-by-turn navigation.
-- **Smart Multi-Keyword Search:** Instant prefix autocomplete, synonym matching, and typo tolerance powered by a custom **Trie** index.
-- **Live Seller Hub with Cloud Sync:** Local shopkeepers can pin their store on an interactive mini-map, register new shops, add/edit products, and restock items — synced globally via Upstash Redis on Vercel.
-- **Responsive Mobile & Desktop UI:** Liquid Glass design, dark/light themes, GSAP scroll choreography, native mobile bottom tab bar, and installable PWA support.
+Engineered around an **ISO C++17 Data Structures & Algorithms core** (`src/`) and mirrored on **Vercel Serverless + Upstash Redis** (`api/`) for 24/7 multi-device access.
 
 ---
 
-## Explore Live Stock by Lahore Neighborhood
+## Key Features
 
-Browse live neighborhood shops and daily essentials directly on [NearStock Lahore](https://nearstock-sigma.vercel.app/):
+- **34 Lahore Neighborhoods & 238 Mapped Landmarks:** Covers **102+ neighborhood stores** and **214+ everyday products** across 14 departments (groceries, fresh produce, dairy & eggs, meat & poultry, personal care, home cleaning, household, kitchen, first aid, baby care, electronics, hardware, stationery, and pet supplies).
+- **60 FPS WebGL Vector Maps & Live-Traffic Routing:** Powered by **MapLibre GL + TomTom Orbis Vector Maps** (Light, Obsidian Dark, Satellite, and Live Traffic modes) with English-first road labels, RTL Urdu shaping, exact Google Maps coordinates for 21 major Lahore landmarks (including **NASTP**, LUMS, FAST-NUCES, CMH, Emporium Mall), and strict radius filtering (`300 m`–`10 km`) with zero radius inflation.
+- **Deterministic 6-Level Shop Ranking:** Custom **Stable Merge Sort** ranks shops by exact road distance → in-stock status → lowest PKR price → highest stock quantity → fastest acceptance timer (`2–10` min) → freshest update → shop ID.
+- **Counter Pickup Reservations & Auto-Restock:** Buyers reserve quantities and receive a unique non-repeating pickup code (`NS-XXXX`) with a live 3-step order tracker. Unaccepted reservations automatically restore shelf stock once the store's timer expires.
+- **Duplicate-Checked & Password-Protected Seller Hub:** Shopkeepers pin their exact street location, register unique store names and normalized phone numbers (`+92` / `0092` → `0`), and protect store management and deletion with salted password hashing (`scrypt` / constant-time comparison).
+- **Bilingual AI Shopping Concierge:** Floating 3D-orb assistant supporting English, Urdu, and Roman Urdu (e.g., *doodh*, *pyaz*, *atta*, *panadol*) for single-shop recommendations and money-saving one-stop baskets.
+- **Obsidian Botanical Glass UI & Adaptive 3D Scenes:** Built with **Poppins** & **JetBrains Mono**, GSAP choreography, and Light/Dark theme-adaptive **Three.js** scenes (3D Welcome Lahore City, 3D Network Radar, Live 3D Store Network).
 
-| Neighborhood | Live Stock Page | Neighborhood | Live Stock Page |
+---
+
+## C++17 Data Structures & Algorithms Core
+
+Every user interaction maps directly to a custom C++17 data structure in [`src/nearstock.hpp`](src/nearstock.hpp) and [`src/nearstock.cpp`](src/nearstock.cpp) (mirrored in [`api/index.js`](api/index.js)):
+
+| Data Structure / Algorithm | Location | Complexity | Role in NearStock |
 | --- | --- | --- | --- |
-| **Johar Town** | [Shops in Johar Town](https://nearstock-sigma.vercel.app/area/johar-town) | **Gulberg III** | [Shops in Gulberg III](https://nearstock-sigma.vercel.app/area/gulberg-iii) |
-| **Model Town** | [Shops in Model Town](https://nearstock-sigma.vercel.app/area/model-town) | **Garden Town** | [Shops in Garden Town](https://nearstock-sigma.vercel.app/area/garden-town) |
-| **DHA Phase 3** | [Shops in DHA Phase 3](https://nearstock-sigma.vercel.app/area/dha-phase-3) | **DHA Phase 5** | [Shops in DHA Phase 5](https://nearstock-sigma.vercel.app/area/dha-phase-5) |
-| **DHA Phase 6** | [Shops in DHA Phase 6](https://nearstock-sigma.vercel.app/area/dha-phase-6) | **Lahore Cantt** | [Shops in Lahore Cantt](https://nearstock-sigma.vercel.app/area/lahore-cantt) |
-| **Faisal Town** | [Shops in Faisal Town](https://nearstock-sigma.vercel.app/area/faisal-town) | **WAPDA Town** | [Shops in WAPDA Town](https://nearstock-sigma.vercel.app/area/wapda-town) |
-| **Allama Iqbal Town** | [Shops in Allama Iqbal Town](https://nearstock-sigma.vercel.app/area/allama-iqbal-town) | **Bahria Town** | [Shops in Bahria Town](https://nearstock-sigma.vercel.app/area/bahria-town) |
-
-View the full live map and all 34 neighborhoods at **[nearstock-sigma.vercel.app](https://nearstock-sigma.vercel.app/)**.
-
----
-
-## Data Structures & Algorithms Architecture
-
-NearStock implements its core search, spatial lookup, registry, and routing engine in both **C++17** (`src/nearstock.hpp`, `src/nearstock.cpp`) and a mirrored **Node.js Serverless API** (`api/index.js`) for Vercel deployment:
-
-| Data Structure | Purpose | Complexity |
-| --- | --- | --- |
-| **Self-Balancing AVL Tree** | Spatial index over `(lat, lng)` coordinates with LL/RR/LR/RL rotations and spherical latitude-band pruning to snap GPS/map pins to the nearest Lahore landmark. | `O(log V)` |
-| **Singly Linked List (`LinkedList<T>`)** | Dynamic O(1) tail-insert registry for shop registration (`shopRegistry`) and product catalog management (`productRegistry`). | `O(1)` append |
-| **Trie (Prefix Tree)** | Instant prefix autocomplete, multi-keyword synonym matching, and 1-edit-distance typo fallback across 214+ products. | `O(L)` lookup |
-| **Weighted Adjacency List + Dijkstra Min-Heap** | Computes shortest road paths within the buyer's search radius across 238 landmarks and 428 road links. | `O((V + E) log V)` |
-| **Ranking Min-Heap** | Ranks stocked stores by road distance, PKR price, and availability status with automatic nearest-stocked fallback. | `O(P log P)` |
+| **Generic Singly Linked List (`LinkedList<T>`)** | `src/nearstock.hpp` | Append `O(1)`, Find/Delete `O(n)` | Dynamic `shopRegistry` & `productRegistry` with `tail_` pointer, `removeById()` unlinking, and `std::unique_ptr` RAII. |
+| **Self-Balancing AVL Tree (`AVLTree`)** | `src/nearstock.cpp` | Insert/Search `O(log V)` | Spatial GPS index with LL/RR/LR/RL rotations and exact spherical Haversine lower-bound subtree pruning. |
+| **Dual Prefix Tries (`Trie`) + Edit-Distance-1** | `src/nearstock.cpp` | Prefix `O(L + k)` | Instant autocomplete across canonical English names (`trie_`), Roman-Urdu aliases (`keywordTrie_`), and 1-typo fuzzy matching. |
+| **Weighted Road Graph + Min-Heap Dijkstra** | `src/nearstock.cpp` | `O((V + E) log V)` | Shortest street distances with strict radius pruning, lazy heap deletion, and parent backtracking. |
+| **Custom Stable Merge Sort** | `src/nearstock.cpp` | `O(n log n)` worst-case | Deterministic 6-level ranking that cleanly resolves same-location shop ties. |
+| **Bounded FIFO Queue (`std::deque`)** | `src/nearstock.cpp` | Push/Pop `O(1)`, Sweep `O(Q)` | Live pickup orders (capped at 250) with automatic expiry restocking (`expireStaleOrders()`). |
+| **Nested Hash Maps & Sets (`unordered_map`)** | `src/nearstock.hpp` | `O(1)` average | `productId → shopId → Listing` shelf matrix and non-repeating pickup code guard (`issuedOrderCodes_`). |
 
 ---
 
 ## Project Structure
 
-| Path | Description |
-| --- | --- |
-| `src/nearstock.hpp`, `src/nearstock.cpp` | C++17 AVL Tree, Linked List registries, Trie, Dijkstra router, and CSV persistence. |
-| `src/main.cpp` | Local C++17 HTTP API & static dashboard server. |
-| `api/index.js` | Vercel Serverless API mirroring all C++ DSA modules, Upstash Redis persistence, dynamic sitemap, and 34 SSR area SEO pages. |
-| `web/` | Responsive Liquid Glass frontend (`index.html`, `styles.css`, `app.js`, `map.js`, `motion.js`, `icons.js`, `manifest.json`). |
-| `data/lahore/` | Calibrated 34-area Lahore dataset (`localities.csv`, `catalog.csv`, `nodes.csv`, `roads.csv`, `seed.csv`). |
-| `tools/generate_lahore.py` | Regenerates the road-calibrated Lahore dataset from CSV inputs. |
-| `tests/api_test.py` | Automated API, routing, and persistence test suite. |
+```text
+NearStock/
+├── src/
+│   ├── nearstock.hpp        # C++17 DSA declarations (LinkedList, AVLTree, Trie, Market)
+│   ├── nearstock.cpp        # Core C++17 implementations, password security & CSV persistence
+│   └── main.cpp             # Multi-threaded C++17 HTTP server (cpp-httplib, 15 REST routes)
+├── api/
+│   ├── index.js             # Vercel Serverless API mirror + Upstash Redis + GEO/SEO pages
+│   ├── routing.js           # 4-tier routing (Google / TomTom Orbis / OSRM / Dijkstra) & map styles
+│   └── chat-engine.js       # Grounded bilingual AI Shopping Concierge engine
+├── web/
+│   ├── index.html           # Semantic entry + JSON-LD Knowledge Graph (Organization, HowTo, FAQ)
+│   ├── styles.css           # Obsidian Botanical Glass & Warm Ivory Light theme (Poppins + Mono)
+│   ├── app.js               # Buyer workspace, Seller Hub, Pickup Tracker & Password Unlock UI
+│   ├── map.js               # 60 FPS MapLibre GL vector map, custom pins, traffic & gesture engine
+│   ├── three-scenes.js      # Adaptive Light/Dark Three.js 3D city, radar & store network
+│   ├── chat.js              # Scroll-locked AI Concierge drawer & 3D orb
+│   └── motion.js            # GSAP + ScrollTrigger choreography
+├── data/lahore/             # Road-calibrated 34-area Lahore CSV dataset
+├── tests/api_test.py        # Automated API, routing & persistence test suite
+├── tools/generate_lahore.py # Dataset calibration generator
+├── CONTRIBUTING.md          # Team Git workflow, branching & PR guidelines
+└── vercel.json              # Vercel rewrites (/llms.txt, /sitemap.xml, /area/*, /api/*)
+```
 
 ---
 
-## Run Locally
+## Quick Start (Local Development)
 
-### Windows (C++17 Server)
-```powershell
-.\build\NearStock.exe
-```
-
-### Build from Source (Linux / macOS / WSL / MinGW-w64)
-```sh
+### Option 1 — Build & Run the C++17 Server
+```bash
+# Linux / macOS / WSL / MinGW-w64 (GCC 10+ / Clang 12+ with C++17)
 make run
 ```
-Open `http://127.0.0.1:3000` (or use `make run PORT=3100`). Run `python tests/api_test.py` to execute the full test suite.
+Or compile directly on Windows (MSYS2 UCRT64 / GCC 14):
+```powershell
+g++ -std=c++17 -O2 -D_WIN32_WINNT=0x0A00 -Isrc -Ithird_party src/main.cpp src/nearstock.cpp -o build/NearStock.exe -lws2_32 -lshell32 -static-libgcc -static-libstdc++
+.\build\NearStock.exe --data data/lahore --web web --port 3000
+```
+Open `http://127.0.0.1:3000`.
+
+### Option 2 — Run with Vercel Dev (Node.js Serverless API)
+1. Copy `.env.example` to `.env.local` and fill in optional keys (`TOMTOM_API_KEY`, `UPSTASH_REDIS_*`, etc.).
+2. Run:
+   ```bash
+   npx vercel dev
+   ```
+
+### Run Automated Checks
+```bash
+node --check api/index.js
+node --check web/app.js
+python tests/api_test.py
+```
 
 ---
 
-## HTTP API
+## REST API Overview
 
-| Endpoint | Purpose |
+| Method & Endpoint | Purpose |
 | --- | --- |
-| `GET /api/bootstrap` | Load Lahore areas, 238 landmarks, 428 roads, shops, and 214+ products. |
-| `GET /api/suggestions?q=milk` | Autocomplete products via the Trie index. |
-| `GET /api/search?product=1&node=0&radius=2000` | Rank nearest stocked shops and compute shortest routes. |
-| `GET /api/nearest-node?lat=31.47&lng=74.27` | Snap any GPS coordinate to the nearest Lahore landmark via the AVL Tree. |
-| `GET /api/inventory?shop=1` | Fetch live inventory for a specific shop. |
-| `POST /api/shop` | Register a new shop (`id: 0`) or update existing shop details in the Linked List registry. |
-| `POST /api/inventory` | Add or update product stock quantity and PKR price. |
-| `DELETE /api/inventory` | Remove a product listing from a shop. |
+| `GET /api/bootstrap` | Load 34 Lahore areas, 238 landmarks, 428 roads, shops, and 214+ products. |
+| `GET /api/suggestions?q=milk` | Autocomplete products via Dual Tries + Levenshtein-1 fuzzy search. |
+| `GET /api/search?product=1&node=0&radius=2000` | Strict-radius Dijkstra + Merge Sort shop ranking. |
+| `GET /api/nearest-node?lat=31.47&lng=74.27` | Snap GPS/pin coordinates to the nearest landmark via `AVLTree`. |
+| `GET /api/route` · `POST /api/distance-matrix` | Live-traffic driving routes & distance matrix (TomTom Orbis / Google / OSRM). |
+| `POST /api/shop` · `DELETE /api/shop` | Register/update unique stores and delete password-protected created stores. |
+| `POST /api/shop-auth` | Verify salted store password (`X-Shop-Password`) for inventory management. |
+| `GET/POST/DELETE /api/inventory` | View, add, update, or remove shelf listings (password-gated for custom stores). |
+| `POST /api/purchase` · `GET /api/order` · `POST /api/order-status` | Reserve stock (`NS-XXXX`), track status, and accept/complete/cancel pickup orders. |
+| `POST /api/chat` | Bilingual English/Urdu AI Shopping Concierge grounded in live stock. |
+
+---
+
+## Team Collaboration (Git Workflow)
+
+All team members are welcome to contribute using feature branches and Pull Requests. See **[CONTRIBUTING.md](CONTRIBUTING.md)** for full instructions!
+
+```bash
+# 1. Sync latest main
+git checkout main && git pull origin main
+
+# 2. Create your feature branch
+git checkout -b feat/your-task
+
+# 3. Commit & push your changes
+git add <your-files>
+git commit -m "Describe your change clearly"
+git push -u origin feat/your-task
+
+# 4. Open a Pull Request on GitHub → Review → Merge into main
+```
+
+Every Pull Request gets an automatic **Vercel Preview URL**, and merging into `main` deploys straight to **[nearstock-sigma.vercel.app](https://nearstock-sigma.vercel.app/)**.

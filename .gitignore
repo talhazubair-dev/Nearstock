@@ -1,4 +1,12 @@
+# Build artifacts & compiled binaries
 /build/
+*.exe
+*.out
+*.o
+*.obj
+*.pdb
+
+# Local runtime state & temporary files
 /data/state.csv
 /data/*.tmp
 /data/lahore/state.csv
@@ -7,3 +15,17 @@
 /web/NearStock.zip.tmp
 /web/NearStock-Windows-x64.zip
 /web/NearStock-Windows-x64.zip.tmp
+
+# Environment variables & secrets (NEVER commit real keys)
+.env
+.env.local
+.env.*.local
+.vercel/
+
+# Dependencies, OS & editor files
+node_modules/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
