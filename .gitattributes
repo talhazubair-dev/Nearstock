@@ -1,7 +1,3 @@
-# Highlight the core C++17 DSA implementation (src/) as the primary language
-# in GitHub's Languages bar without changing any website or deployment behavior.
+# Exclude only genuine third-party vendored libraries (httplib.h, json.hpp)
+# so GitHub displays the real language breakdown of NearStock.
 third_party/** linguist-vendored
-web/** linguist-vendored
-api/** linguist-generated
-tools/** linguist-vendored
-tests/** linguist-vendored
